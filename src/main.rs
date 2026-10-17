@@ -4,7 +4,6 @@
 // You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
 
 use clap::{Parser, Subcommand};
-use quill::scrub::format::FormatHandler;
 use quill::scrub::scrub::Policy;
 
 #[derive(Parser)]

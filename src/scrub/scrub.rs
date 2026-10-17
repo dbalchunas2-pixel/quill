@@ -369,7 +369,8 @@ pub fn scrub_bytes(
         }
     }
     if !removed_parts.is_empty() {
-        let remaining_parts: Vec<String> = out.iter().map(|(name, _)| name.to_lowercase()).collect();
+        let remaining_parts: Vec<String> =
+            out.iter().map(|(name, _)| name.to_lowercase()).collect();
         if let Some((_, bytes)) = out
             .iter_mut()
             .find(|(name, _)| name.eq_ignore_ascii_case("[Content_Types].xml"))

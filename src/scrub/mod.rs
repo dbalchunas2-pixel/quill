@@ -6,8 +6,8 @@ pub mod format;
 pub mod inventory;
 pub mod keys;
 pub mod odt;
-pub mod rtf;
 pub mod pdf;
+pub mod rtf;
 #[allow(clippy::module_inception)]
 pub mod scrub;
 

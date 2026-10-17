@@ -229,10 +229,13 @@ fn entries_of(path: &str) -> anyhow::Result<Vec<(String, Vec<u8>)>> {
 fn write_zip(out: &str, entries: &[(String, Vec<u8>)]) -> anyhow::Result<()> {
     let file = std::fs::File::create(out).with_context(|| format!("create {out}"))?;
     let mut zw = zip::ZipWriter::new(file);
-    let stored = SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Stored);
+    let stored = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
     for (name, bytes) in entries {
-        let opts = if name == "mimetype" { stored } else { SimpleFileOptions::default() };
+        let opts = if name == "mimetype" {
+            stored
+        } else {
+            SimpleFileOptions::default()
+        };
         zw.start_file(name.as_str(), opts)?;
         zw.write_all(bytes)?;
     }

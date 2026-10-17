@@ -305,22 +305,23 @@ impl FormatHandler for PdfHandler {
                                 }
                             }
                         } else {
-                            let safe_remove_behavioral_date =
-                                policy == Policy::Safe
-                                    && matches!(
-                                        key.to_lowercase().as_str(),
-                                        "creationdate"
-                                            | "moddate"
-                                            | "created"
-                                            | "modified"
-                                            | "lastprinted"
-                                    );
+                            let safe_remove_behavioral_date = policy == Policy::Safe
+                                && matches!(
+                                    key.to_lowercase().as_str(),
+                                    "creationdate"
+                                        | "moddate"
+                                        | "created"
+                                        | "modified"
+                                        | "lastprinted"
+                                );
                             if safe_remove_behavioral_date {
                                 Some(("removed", None))
                             } else {
                                 match decide(pdf_classify(&key), policy) {
                                     "keep" => None,
-                                    "placeholder" => Some(("replaced", Some("[REDACTED]".to_string()))),
+                                    "placeholder" => {
+                                        Some(("replaced", Some("[REDACTED]".to_string())))
+                                    }
                                     "normalize" => {
                                         Some(("replaced", Some(normalized_value(&key).to_string())))
                                     }

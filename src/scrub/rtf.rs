@@ -122,7 +122,11 @@ fn parse_head(bytes: &[u8], open: usize, close: usize) -> (Option<String>, Optio
     }
     // The span includes the leading spaces so a deletion leaves a clean
     // group; replacements must prepend a space themselves.
-    let span = if i > value_start { Some((value_start, i)) } else { None };
+    let span = if i > value_start {
+        Some((value_start, i))
+    } else {
+        None
+    };
     (Some(name), span)
 }
 
@@ -242,36 +246,36 @@ impl FormatHandler for RtfHandler {
                     .find(|(k, _)| k.eq_ignore_ascii_case(&e.name))
                     .map(|(_, v)| v)
             });
-            let (action, edit): (&str, Option<Edit>) =
-                if let Some(ca) = custom_hit {
-                    match ca {
-                        CustomAction::Word(w) if w.eq_ignore_ascii_case("keep") => continue,
-                        CustomAction::Word(_) => ("removed", Some((e.group.0, e.group.1, None))),
-                        CustomAction::Replace { replace } => match e.value_span {
-                            Some((a, b)) => {
-                                ("replaced", Some((a, b, spaced(replace.clone()))))
-                            }
-                            None => ("removed", Some((e.group.0, e.group.1, None))),
-                        },
-                    }
-                } else {
-                    match decide(rtf_classify(&e.name, &e.value), policy) {
-                        "keep" => continue,
-                        "placeholder" => match e.value_span {
-                            Some((a, b)) => {
-                                ("replaced", Some((a, b, spaced("[REDACTED]".to_string()))))
-                            }
-                            None => ("removed", Some((e.group.0, e.group.1, None))),
-                        },
-                        "normalize" => match (e.value_span, normalized_value(&e.name)) {
-                            (Some((a, b)), Some(v)) => {
-                                ("replaced", Some((a, b, spaced(v.to_string()))))
-                            }
-                            _ => ("removed (unnormalizable)", Some((e.group.0, e.group.1, None))),
-                        },
-                        _ => ("removed", Some((e.group.0, e.group.1, None))),
-                    }
-                };
+            let (action, edit): (&str, Option<Edit>) = if let Some(ca) = custom_hit {
+                match ca {
+                    CustomAction::Word(w) if w.eq_ignore_ascii_case("keep") => continue,
+                    CustomAction::Word(_) => ("removed", Some((e.group.0, e.group.1, None))),
+                    CustomAction::Replace { replace } => match e.value_span {
+                        Some((a, b)) => ("replaced", Some((a, b, spaced(replace.clone())))),
+                        None => ("removed", Some((e.group.0, e.group.1, None))),
+                    },
+                }
+            } else {
+                match decide(rtf_classify(&e.name, &e.value), policy) {
+                    "keep" => continue,
+                    "placeholder" => match e.value_span {
+                        Some((a, b)) => {
+                            ("replaced", Some((a, b, spaced("[REDACTED]".to_string()))))
+                        }
+                        None => ("removed", Some((e.group.0, e.group.1, None))),
+                    },
+                    "normalize" => match (e.value_span, normalized_value(&e.name)) {
+                        (Some((a, b)), Some(v)) => {
+                            ("replaced", Some((a, b, spaced(v.to_string()))))
+                        }
+                        _ => (
+                            "removed (unnormalizable)",
+                            Some((e.group.0, e.group.1, None)),
+                        ),
+                    },
+                    _ => ("removed", Some((e.group.0, e.group.1, None))),
+                }
+            };
             let new_val = edit
                 .as_ref()
                 .and_then(|(_, _, r)| r.clone())

@@ -25,13 +25,15 @@ fn make_fixture() -> std::path::PathBuf {
     let path = std::env::temp_dir().join("quill-odt-fixture.odt");
     let file = std::fs::File::create(&path).unwrap();
     let mut zw = zip::ZipWriter::new(file);
-    let stored =
-        SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    let stored = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
     zw.start_file("mimetype", stored).unwrap();
-    zw.write_all(b"application/vnd.oasis.opendocument.text").unwrap();
-    zw.start_file("meta.xml", SimpleFileOptions::default()).unwrap();
+    zw.write_all(b"application/vnd.oasis.opendocument.text")
+        .unwrap();
+    zw.start_file("meta.xml", SimpleFileOptions::default())
+        .unwrap();
     zw.write_all(META.as_bytes()).unwrap();
-    zw.start_file("settings.xml", SimpleFileOptions::default()).unwrap();
+    zw.start_file("settings.xml", SimpleFileOptions::default())
+        .unwrap();
     zw.write_all(b"<office:document-settings/>").unwrap();
     zw.start_file("Thumbnails/thumbnail.png", SimpleFileOptions::default())
         .unwrap();
@@ -54,7 +56,10 @@ fn odt_handler_full_roundtrip() {
     assert!(parts.iter().any(|r| r.class == "thumbnail"));
 
     let keys = h.key_inventory(p).unwrap();
-    let creator = keys.iter().find(|k| k.key == "creator").expect("creator key");
+    let creator = keys
+        .iter()
+        .find(|k| k.key == "creator")
+        .expect("creator key");
     assert_eq!(creator.value, "David J. Balchunas");
     assert_eq!(creator.risk, quill::scrub::keys::Risk::Identifying);
     assert!(keys
@@ -86,13 +91,22 @@ fn odt_handler_full_roundtrip() {
     let mut zip = zip::ZipArchive::new(file).unwrap();
     assert_eq!(zip.name_for_index(0).unwrap(), "mimetype");
     let mut meta = String::new();
-    zip.by_name("meta.xml").unwrap().read_to_string(&mut meta).unwrap();
+    zip.by_name("meta.xml")
+        .unwrap()
+        .read_to_string(&mut meta)
+        .unwrap();
     assert!(meta.contains("[REDACTED]"), "creator redacted");
     assert!(meta.contains("quill/odf"), "generator normalized");
-    assert!(meta.contains("1970-01-01T00:00:00Z"), "creation-date normalized");
+    assert!(
+        meta.contains("1970-01-01T00:00:00Z"),
+        "creation-date normalized"
+    );
     assert!(!meta.contains("CopilotSession"), "AI user-defined removed");
     assert!(meta.contains("Family Budget"), "structural title kept");
-    assert!(zip.by_name("settings.xml").is_ok(), "settings kept under safe");
+    assert!(
+        zip.by_name("settings.xml").is_ok(),
+        "settings kept under safe"
+    );
 }
 
 #[test]
@@ -108,5 +122,8 @@ fn odt_deep_removes_settings() {
         .any(|r| r.part == "settings.xml" && r.action == "removed"));
     let file = std::fs::File::open(out).unwrap();
     let mut zip = zip::ZipArchive::new(file).unwrap();
-    assert!(zip.by_name("settings.xml").is_err(), "settings removed on deep");
+    assert!(
+        zip.by_name("settings.xml").is_err(),
+        "settings removed on deep"
+    );
 }

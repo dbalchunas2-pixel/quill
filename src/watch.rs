@@ -4,10 +4,10 @@
 //! `quill watch`: poll a directory and scrub every supported document that
 //! appears or changes, writing cleaned copies to an output directory.
 
-use anyhow::Context;
 use crate::scrub::format::CustomMap;
 use crate::scrub::handler_for;
 use crate::scrub::scrub::Policy;
+use anyhow::Context;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -105,7 +105,12 @@ pub fn process_once(
     }
 
     let current_set: std::collections::HashSet<_> = current.iter().collect();
-    for gone in tracker.keys().filter(|p| !current_set.contains(p)).cloned().collect::<Vec<_>>() {
+    for gone in tracker
+        .keys()
+        .filter(|p| !current_set.contains(p))
+        .cloned()
+        .collect::<Vec<_>>()
+    {
         tracker.remove(&gone);
         lines.push(format!("dropped {} (vanished)", gone.display()));
     }
@@ -187,7 +192,8 @@ mod tests {
         let mut zw = zip::ZipWriter::new(file);
         zw.start_file("mimetype", zip::write::SimpleFileOptions::default())
             .unwrap();
-        zw.write_all(b"application/vnd.oasis.opendocument.text").unwrap();
+        zw.write_all(b"application/vnd.oasis.opendocument.text")
+            .unwrap();
         zw.finish().unwrap();
         let lines = process_once(&dir, &out, Policy::Safe, None, &mut tracker).unwrap();
         assert_eq!(lines.len(), 1, "{lines:?}");

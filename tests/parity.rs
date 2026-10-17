@@ -132,11 +132,26 @@ fn make_pdf() -> std::path::PathBuf {
     catalog.set("Metadata", Object::Reference(stream_id));
     let catalog_id = doc.add_object(Object::Dictionary(catalog));
     let mut info = Dictionary::new();
-    info.set("Title", Object::String("Family Budget".into(), Default::default()));
-    info.set("Author", Object::String("David J. Balchunas".into(), Default::default()));
-    info.set("Producer", Object::String("MacOS Quartz".into(), Default::default()));
-    info.set("CreationDate", Object::String("D:20261017120000Z".into(), Default::default()));
-    info.set("Keywords", Object::String("budget, family".into(), Default::default()));
+    info.set(
+        "Title",
+        Object::String("Family Budget".into(), Default::default()),
+    );
+    info.set(
+        "Author",
+        Object::String("David J. Balchunas".into(), Default::default()),
+    );
+    info.set(
+        "Producer",
+        Object::String("MacOS Quartz".into(), Default::default()),
+    );
+    info.set(
+        "CreationDate",
+        Object::String("D:20261017120000Z".into(), Default::default()),
+    );
+    info.set(
+        "Keywords",
+        Object::String("budget, family".into(), Default::default()),
+    );
     let info_id = doc.add_object(Object::Dictionary(info));
     doc.trailer.set("Info", Object::Reference(info_id));
     doc.trailer.set("Root", Object::Reference(catalog_id));
@@ -149,6 +164,8 @@ fn make_pdf() -> std::path::PathBuf {
 
 struct Contract<'a> {
     name: &'a str,
+    // Used by the P2 parity extension (check-result contract).
+    #[allow(dead_code)]
     handler: &'a dyn FormatHandler,
     path: String,
     /// concept -> (key name in that format's key inventory)
@@ -160,7 +177,10 @@ struct Contract<'a> {
     ai: &'a str,
 }
 
-fn find_key<'a>(rows: &'a [quill::scrub::keys::KeyRow], key: &str) -> &'a quill::scrub::keys::KeyRow {
+fn find_key<'a>(
+    rows: &'a [quill::scrub::keys::KeyRow],
+    key: &str,
+) -> &'a quill::scrub::keys::KeyRow {
     rows.iter()
         .find(|r| r.key == key)
         .unwrap_or_else(|| panic!("[{key}] concept key '{key}' missing"))
@@ -174,7 +194,9 @@ fn entry<'a>(report: &'a [ReportEntry], key: &str) -> &'a ReportEntry {
 }
 
 fn ai_gone(report: &[ReportEntry], c: &Contract) -> bool {
-    report.iter().any(|r| r.key == c.ai && r.action.starts_with("removed"))
+    report
+        .iter()
+        .any(|r| r.key == c.ai && r.action.starts_with("removed"))
         || report
             .iter()
             .any(|r| r.action.starts_with("removed") && r.part.to_lowercase().contains("xmp"))
@@ -183,7 +205,12 @@ fn ai_gone(report: &[ReportEntry], c: &Contract) -> bool {
 fn contract(h: &dyn FormatHandler, c: &Contract) {
     // 1. Risk parity: same concept, same class, every format.
     let keys = h.key_inventory(&c.path).unwrap();
-    assert_eq!(find_key(&keys, c.creator).risk, Risk::Identifying, "{} creator", c.name);
+    assert_eq!(
+        find_key(&keys, c.creator).risk,
+        Risk::Identifying,
+        "{} creator",
+        c.name
+    );
     assert_eq!(
         find_key(&keys, c.generator).risk,
         Risk::Behavioral,
@@ -202,7 +229,12 @@ fn contract(h: &dyn FormatHandler, c: &Contract) {
         "{} keywords",
         c.name
     );
-    assert_eq!(find_key(&keys, c.title).risk, Risk::Structural, "{} title", c.name);
+    assert_eq!(
+        find_key(&keys, c.title).risk,
+        Risk::Structural,
+        "{} title",
+        c.name
+    );
     assert_eq!(
         find_key(&keys, c.ai).risk,
         Risk::AiProvenance,
@@ -252,12 +284,18 @@ fn contract(h: &dyn FormatHandler, c: &Contract) {
         .unwrap();
     for concept in [c.creator, c.generator, c.timestamp, c.keywords] {
         assert!(
-            deep_report.iter().any(|r| r.key == concept && r.action.starts_with("removed")),
+            deep_report
+                .iter()
+                .any(|r| r.key == concept && r.action.starts_with("removed")),
             "{} deep must remove {concept}",
             c.name
         );
     }
-    assert!(ai_gone(&deep_report, c), "{} deep must remove ai provenance", c.name);
+    assert!(
+        ai_gone(&deep_report, c),
+        "{} deep must remove ai provenance",
+        c.name
+    );
     assert!(
         !deep_report.iter().any(|r| r.key == c.title),
         "{} structural survives deep",

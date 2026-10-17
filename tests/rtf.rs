@@ -49,21 +49,37 @@ fn rtf_handler_full_roundtrip() {
     assert!(report
         .iter()
         .any(|r| r.key == "author" && r.action == "replaced" && r.new == "[REDACTED]"));
-    assert!(report.iter().any(|r| r.key == "doccomm" && r.action == "removed"));
-    assert!(report.iter().any(|r| r.key == "creatim" && r.action.starts_with("removed")));
+    assert!(report
+        .iter()
+        .any(|r| r.key == "doccomm" && r.action == "removed"));
+    assert!(report
+        .iter()
+        .any(|r| r.key == "creatim" && r.action.starts_with("removed")));
     assert!(report
         .iter()
         .any(|r| r.key == "generator" && r.action == "replaced" && r.new == "quill/rtf"));
     assert!(std::path::Path::new(&report_path).exists());
 
     let cleaned = std::fs::read_to_string(out).unwrap();
-    assert!(cleaned.contains(r"{\author [REDACTED]}"), "author redacted in place");
-    assert!(cleaned.contains(r"{\company [REDACTED]}"), "company redacted in place");
+    assert!(
+        cleaned.contains(r"{\author [REDACTED]}"),
+        "author redacted in place"
+    );
+    assert!(
+        cleaned.contains(r"{\company [REDACTED]}"),
+        "company redacted in place"
+    );
     assert!(cleaned.contains(r"{\keywords}"), "keywords emptied");
     assert!(!cleaned.contains("doccomm"), "doccomm group removed");
     assert!(!cleaned.contains("creatim"), "creatim group removed");
-    assert!(cleaned.contains(r"{\*\generator quill/rtf}"), "generator normalized");
-    assert!(cleaned.contains(r"{\title Family Budget}"), "structural title kept");
+    assert!(
+        cleaned.contains(r"{\*\generator quill/rtf}"),
+        "generator normalized"
+    );
+    assert!(
+        cleaned.contains(r"{\title Family Budget}"),
+        "structural title kept"
+    );
     assert!(cleaned.contains("jestermaxxing"), "body text untouched");
 }
 
@@ -79,7 +95,16 @@ fn rtf_deep_removes_identifying_groups() {
         .iter()
         .any(|r| r.key == "author" && r.action == "removed"));
     let cleaned = std::fs::read_to_string(out).unwrap();
-    assert!(!cleaned.contains("David J. Balchunas"), "author gone entirely");
-    assert!(!cleaned.contains("Balchunas Sustainability"), "company gone");
-    assert!(cleaned.contains(r"{\title Family Budget}"), "title survives deep");
+    assert!(
+        !cleaned.contains("David J. Balchunas"),
+        "author gone entirely"
+    );
+    assert!(
+        !cleaned.contains("Balchunas Sustainability"),
+        "company gone"
+    );
+    assert!(
+        cleaned.contains(r"{\title Family Budget}"),
+        "title survives deep"
+    );
 }

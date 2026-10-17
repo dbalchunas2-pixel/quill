@@ -22,6 +22,13 @@ pub trait FormatHandler {
     /// Collect every metadata key with its risk class.
     fn key_inventory(&self, path: &str) -> anyhow::Result<Vec<KeyRow>>;
 
+    /// Extract the document body text with byte-offset spans back into the
+    /// source parts. The default implementation dispatches on the handler's
+    /// format name, keeping the per-format scanners in `crate::extract`.
+    fn extract_text(&self, path: &str) -> anyhow::Result<crate::extract::ExtractedText> {
+        crate::extract::extract(self.name(), path)
+    }
+
     /// Scrub `doc` into `out` under `policy`; returns the diff report and the
     /// path of the JSON report file that was written next to the output.
     fn scrub(

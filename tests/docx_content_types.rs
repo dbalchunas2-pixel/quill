@@ -16,9 +16,15 @@ fn fixture_with_content_types_override() -> Vec<(String, Vec<u8>)> {
     let ai_custom = "<my:aiMetadata><generatedBy>Copilot</generatedBy></my:aiMetadata>";
 
     vec![
-        ("[Content_Types].xml".into(), content_types.as_bytes().to_vec()),
+        (
+            "[Content_Types].xml".into(),
+            content_types.as_bytes().to_vec(),
+        ),
         ("word/document.xml".into(), document.as_bytes().to_vec()),
-        ("customXml/ai-item.xml".into(), ai_custom.as_bytes().to_vec()),
+        (
+            "customXml/ai-item.xml".into(),
+            ai_custom.as_bytes().to_vec(),
+        ),
     ]
 }
 
