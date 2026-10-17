@@ -1,27 +1,29 @@
 CONTEXT:
 - Project: QUILL, a free, open-source, local-first writing tool: document scrubber + grammar/style engine + voice-matched rewrites + provenance ledger.
-- Repo: ~/quill (this session works only inside it). License: Apache-2.0. Every source file starts with the Apache-2.0 header.
-- Intel reference (read-only): ~/quill-re/ - prior reverse-engineering findings for architecture study. QUILL code is written fresh; third-party code enters only via dependencies with license-compatible attribution recorded in NOTICE.md.
-- Architecture: engine = harper-core (Rust, Apache-2.0). Scrubber = format parsers producing a full key inventory + per-key rewrite. Voice = user-local style profile. Ledger = local hash-chained log (SHA-256). All features run offline by default; network calls exist only in the explicit BYO-LLM rewrite path, pointed at a user-configured endpoint.
-- Code quality bar: cargo fmt + cargo clippy clean, unit tests per module, integration test per user-facing command. Commit after each green test run with a conventional-commit message (feat:/fix:/test:/docs:).
+- Repo: ~/quill (this session works only inside it). License: Apache-2.0. Every source file starts with the Apache-2.0 header. Dependency attribution goes in NOTICE.md.
+- State at session start: v0.2.0 tagged (86b34a1). The scrubber (P1) is COMPLETE for DOCX, ODT, RTF and PDF: FormatHandler trait in src/scrub/format.rs (name / inventory / key_inventory / scrub), shared dispatcher quill::scrub::handler_for in src/scrub/mod.rs, watch daemon in src/watch.rs, and a cross-format parity contract in tests/parity.rs that asserts identical logical documents produce identical risk classifications and policy outcomes in all four formats. 13 tests green, zero clippy warnings. Commands: quill inventory | keys | scrub | watch.
+- Engine: harper-core (Automattic/harper, Apache-2.0) — Document / Parser / Linter traits, PatternLinter, and the Weir DSL for pattern-based custom rules. Pin one exact version in Cargo.toml.
+- Code quality bar: cargo fmt + cargo clippy clean, unit tests per module, integration test per user-facing command, one green commit per task with a conventional-commit message (feat:/fix:/test:/docs:).
+- Build hygiene: after writing any Rust source, run cargo build immediately and fix before moving on. Patch existing files with a python3 script or a full-file write, then verify with a build; confirm the diff with git diff --stat after each transfer.
 - Report at session end: files touched, commands that pass, blockers, and the single next step.
 
-MISSION: Integrate harper-core as the checking engine and ship `quill check`. v0.3.0.
+MISSION: Integrate harper-core as the checking engine and ship text extraction for all four formats plus the check/explain/dict/pack/fix command family. Tag v0.3.0.
 
-TASKS (in order):
-1. Add harper-core as a dependency (crates.io or git pin); record attribution in NOTICE.md.
-2. `quill check {FILE}`: load text (md, txt, docx via the existing handlers), run the harper linter, print suggestions grouped by span with rule ids. Target: full-document check of 1000 words completes under 100ms on this machine.
-3. `quill explain {RULE_ID}`: one-line plain-English explanation of the rule, sourced from harper rule metadata plus a local explanations map the project owns.
-4. Custom dictionary: `quill dict add|remove|list` backed by a user-level JSON file (~/.config/quill/dict.json); merged into the harper dictionary at runtime. Support accept/reject lists in the Vale vocabulary style.
-5. Rule packs: a pack is a directory of TOML rule files (pattern, message, level, fix-action). `quill pack install {PATH}`, `quill pack list`, and check runs load enabled packs. Implement the initial `packs/ap-style/` with 10 starter rules and `packs/scouting/` with 10.
-6. Each suggestion carries a fix action (suggest|replace|remove|edit) so later phases can auto-apply.
-7. `quill fix {FILE} --interactive` applies chosen suggestions and writes a new file; non-interactive mode applies safe fixes only.
-8. Bench test checked into the repo (criterion or a simple timer test) asserting the 100ms gate.
-9. Tag v0.3.0.
+TASKS (in order, one green commit each):
+1. Add harper-core as a pinned dependency; record the Apache-2.0 attribution in NOTICE.md.
+2. Text extraction: give every FormatHandler a plain-text extractor that returns the document body text together with byte-offset spans back into the source part (word/document.xml for DOCX, content.xml for ODT, text groups for RTF, decoded content-stream text for PDF). Unit-test each extractor on a fixture. PDF extraction ends at check reporting; interactive fix lands for txt, md, docx, odt and rtf.
+3. `quill check {FILE}`: extract text, run the harper linter, print suggestions grouped by span with rule ids and plain-English messages. Performance gate: a full-document check of 1000 words completes under 100ms on this machine, asserted by a checked-in bench test.
+4. `quill explain {RULE_ID}`: one-line plain-English explanation sourced from harper rule metadata plus a local explanations map the project owns.
+5. Custom dictionary: `quill dict add|remove|list` backed by ~/.config/quill/dict.json, merged into the harper dictionary at runtime, with accept and reject lists in the Vale vocabulary style.
+6. Rule packs: a pack is a directory of TOML rule files (pattern, message, level, fix-action); Weir rules where pattern-based. `quill pack install {PATH}` and `quill pack list`; check runs load enabled packs. Implement packs/ap-style/ and packs/scouting/ with 10 starter rules each.
+7. Every suggestion carries a fix action (suggest|replace|remove|edit) so later phases can auto-apply.
+8. `quill fix {FILE} --interactive` applies chosen suggestions and writes a new file plus a JSON report in the existing report format; non-interactive mode applies safe fixes only. DOCX fixes rewrite runs inside word/document.xml while preserving XML structure.
+9. Parity extension: extend tests/parity.rs so identical logical text yields identical check results (same rule hits at the same concept spans) across all supported formats.
+10. Tag v0.3.0 and update README with the new command family.
 
 ACCEPTANCE GATES:
-- check on 1000 words < 100ms (asserted in the bench test).
-- dict + packs load from the CLI and affect check output.
+- check on 1000 words < 100ms, asserted in the bench test.
+- dict and packs load from the CLI and measurably affect check output.
+- check results are consistent across formats for identical logical text (parity test green).
 - NOTICE.md credits harper-core under Apache-2.0.
-- cargo test passes; clippy clean.
-
+- cargo test passes; clippy clean; working tree clean after the tag.
