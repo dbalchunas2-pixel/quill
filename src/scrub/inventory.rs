@@ -43,7 +43,7 @@ pub fn parts(path: &str) -> anyhow::Result<Vec<PartRow>> {
 
 pub fn run(path: &str) -> anyhow::Result<()> {
     let rows = parts(path)?;
-    println!("{:<44} {:>10}  {}", "part", "size", "class");
+    println!("{:<44} {:>10}  class", "part", "size");
     println!("{:-<44} {:->10}  {:<14}", "", "", "");
     for r in &rows {
         println!("{:<44} {:>10}  {}", r.name, r.size, r.class);
