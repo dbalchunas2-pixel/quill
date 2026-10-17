@@ -4,11 +4,7 @@
 // You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
 
 use clap::{Parser, Subcommand};
-use quill::scrub::docx::DocxHandler;
 use quill::scrub::format::FormatHandler;
-use quill::scrub::odt::OdtHandler;
-use quill::scrub::rtf::RtfHandler;
-use quill::scrub::pdf::PdfHandler;
 use quill::scrub::scrub::Policy;
 
 #[derive(Parser)]
@@ -38,23 +34,39 @@ enum Cmd {
         #[arg(long)]
         custom: Option<String>,
     },
+    /// Watch a directory and scrub every new or changed document
+    Watch {
+        /// Directory to watch
+        dir: String,
+        /// Directory that receives cleaned copies
+        #[arg(short, long)]
+        out: String,
+        #[arg(long, default_value = "safe")]
+        policy: String,
+        /// Seconds between polling passes
+        #[arg(long, default_value = "2")]
+        interval: f64,
+        #[arg(long)]
+        custom: Option<String>,
+    },
 }
 
-fn is_pdf(path: &str) -> bool {
-    path.to_lowercase().ends_with(".pdf")
+fn parse_policy(s: &str) -> anyhow::Result<Policy> {
+    match s {
+        "safe" => Ok(Policy::Safe),
+        "deep" => Ok(Policy::Deep),
+        "custom" => Ok(Policy::Custom),
+        other => anyhow::bail!("unknown policy {other}; use safe|deep|custom"),
+    }
 }
 
-fn handler_for(path: &str) -> anyhow::Result<Box<dyn FormatHandler>> {
-    if is_pdf(path) {
-        Ok(Box::new(PdfHandler))
-    } else if path.to_lowercase().ends_with(".docx") {
-        Ok(Box::new(DocxHandler))
-    } else if path.to_lowercase().ends_with(".odt") {
-        Ok(Box::new(OdtHandler))
-    } else if path.to_lowercase().ends_with(".rtf") {
-        Ok(Box::new(RtfHandler))
-    } else {
-        anyhow::bail!("unsupported format; use .docx, .odt, .rtf or .pdf")
+fn load_custom(custom: &Option<String>) -> anyhow::Result<Option<quill::scrub::format::CustomMap>> {
+    match custom.as_deref() {
+        Some(path) => {
+            let raw = std::fs::read_to_string(path)?;
+            Ok(Some(serde_json::from_str(&raw)?))
+        }
+        None => Ok(None),
     }
 }
 
@@ -62,15 +74,15 @@ fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
     match cli.cmd {
         Cmd::Inventory { doc } => {
-            let rows = handler_for(&doc)?.inventory(&doc)?;
-            if is_pdf(&doc) {
+            let rows = quill::scrub::handler_for(&doc)?.inventory(&doc)?;
+            if doc.to_lowercase().ends_with(".pdf") {
                 quill::scrub::pdf::print_rows(&rows);
             } else {
                 quill::scrub::inventory::print_rows(&rows);
             }
         }
         Cmd::Keys { doc } => {
-            let rows = handler_for(&doc)?.key_inventory(&doc)?;
+            let rows = quill::scrub::handler_for(&doc)?.key_inventory(&doc)?;
             quill::scrub::keys::print_rows(&rows);
         }
         Cmd::Scrub {
@@ -79,24 +91,31 @@ fn main() -> anyhow::Result<()> {
             policy,
             custom,
         } => {
-            let p = match policy.as_str() {
-                "safe" => Policy::Safe,
-                "deep" => Policy::Deep,
-                "custom" => Policy::Custom,
-                other => anyhow::bail!("unknown policy {other}; use safe|deep|custom"),
-            };
-            let custom_map = match custom.as_deref() {
-                Some(path) => {
-                    let raw = std::fs::read_to_string(path)?;
-                    Some(serde_json::from_str::<quill::scrub::format::CustomMap>(
-                        &raw,
-                    )?)
-                }
-                None => None,
-            };
-            let handler = handler_for(&doc)?;
+            let p = parse_policy(&policy)?;
+            let custom_map = load_custom(&custom)?;
+            let handler = quill::scrub::handler_for(&doc)?;
             let (report, report_path) = handler.scrub(&doc, &out, p, custom_map.as_ref())?;
             quill::scrub::scrub::print_report(&report, &report_path);
+        }
+        Cmd::Watch {
+            dir,
+            out,
+            policy,
+            interval,
+            custom,
+        } => {
+            if interval <= 0.0 || interval > 3600.0 {
+                anyhow::bail!("interval must be between 0 and 3600 seconds");
+            }
+            let p = parse_policy(&policy)?;
+            let custom_map = load_custom(&custom)?;
+            quill::watch::run(
+                std::path::Path::new(&dir),
+                std::path::Path::new(&out),
+                p,
+                custom_map.as_ref(),
+                std::time::Duration::from_secs_f64(interval),
+            )?;
         }
     }
     Ok(())

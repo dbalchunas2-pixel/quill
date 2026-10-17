@@ -117,7 +117,6 @@ fn parse_head(bytes: &[u8], open: usize, close: usize) -> (Option<String>, Optio
     while i < close && bytes[i] == b' ' {
         i += 1;
     }
-    let start = i;
     while i < close && bytes[i] != b'\\' && bytes[i] != b'{' && bytes[i] != b'}' {
         i += 1;
     }
