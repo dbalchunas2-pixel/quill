@@ -15,9 +15,6 @@ use quill::scrub::{docx::DocxHandler, scrub::ReportEntry};
 use std::io::Write;
 use zip::write::SimpleFileOptions;
 
-const DAVID: &str = "David J. Balchunas";
-const TITLE: &str = "Family Budget";
-
 // ---------------------------------------------------------------- fixtures
 
 fn zip_add(zw: &mut zip::ZipWriter<std::fs::File>, name: &str, body: &str, stored: bool) {
