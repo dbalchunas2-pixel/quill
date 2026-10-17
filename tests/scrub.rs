@@ -27,17 +27,57 @@ fn safe_scrub_redacts_normalizes_removes() {
     let (out, report) = scrub_bytes(fixture(), Policy::Safe, None).unwrap();
     // customXml AI part dropped entirely
     assert!(!out.iter().any(|(n, _)| n == "customXml/ai-item.xml"));
-    let core = String::from_utf8(out.iter().find(|(n, _)| n == "docProps/core.xml").unwrap().1.clone()).unwrap();
+    let core = String::from_utf8(
+        out.iter()
+            .find(|(n, _)| n == "docProps/core.xml")
+            .unwrap()
+            .1
+            .clone(),
+    )
+    .unwrap();
     assert!(core.contains("[REDACTED]"), "creator redacted: {core}");
-    assert!(core.contains("<dc:title>Sermon Notes</dc:title>"), "structural kept");
+    assert!(
+        core.contains("<dc:title>Sermon Notes</dc:title>"),
+        "structural kept"
+    );
     assert!(!core.contains("copilotReview"), "AI key removed");
-    let app = String::from_utf8(out.iter().find(|(n, _)| n == "docProps/app.xml").unwrap().1.clone()).unwrap();
-    assert!(app.contains("<TotalTime>0</TotalTime>"), "totaltime normalized: {app}");
-    let settings = String::from_utf8(out.iter().find(|(n, _)| n == "word/settings.xml").unwrap().1.clone()).unwrap();
-    assert!(!settings.contains("w:rsids"), "rsid block removed: {settings}");
+    let app = String::from_utf8(
+        out.iter()
+            .find(|(n, _)| n == "docProps/app.xml")
+            .unwrap()
+            .1
+            .clone(),
+    )
+    .unwrap();
+    assert!(
+        app.contains("<TotalTime>0</TotalTime>"),
+        "totaltime normalized: {app}"
+    );
+    let settings = String::from_utf8(
+        out.iter()
+            .find(|(n, _)| n == "word/settings.xml")
+            .unwrap()
+            .1
+            .clone(),
+    )
+    .unwrap();
+    assert!(
+        !settings.contains("w:rsids"),
+        "rsid block removed: {settings}"
+    );
     assert!(settings.contains("proofState"), "structural attr kept");
-    let document = String::from_utf8(out.iter().find(|(n, _)| n == "word/document.xml").unwrap().1.clone()).unwrap();
-    assert!(!document.contains("w:rsid"), "rsid attrs removed: {document}");
+    let document = String::from_utf8(
+        out.iter()
+            .find(|(n, _)| n == "word/document.xml")
+            .unwrap()
+            .1
+            .clone(),
+    )
+    .unwrap();
+    assert!(
+        !document.contains("w:rsid"),
+        "rsid attrs removed: {document}"
+    );
     assert!(document.contains("<w:t>hello</w:t>"), "content intact");
     // report covers every change
     let keys: Vec<&str> = report.iter().map(|r| r.key.as_str()).collect();
@@ -50,7 +90,14 @@ fn safe_scrub_redacts_normalizes_removes() {
 #[test]
 fn deep_scrub_removes_identifying_and_behavioral() {
     let (out, _report) = scrub_bytes(fixture(), Policy::Deep, None).unwrap();
-    let core = String::from_utf8(out.iter().find(|(n, _)| n == "docProps/core.xml").unwrap().1.clone()).unwrap();
+    let core = String::from_utf8(
+        out.iter()
+            .find(|(n, _)| n == "docProps/core.xml")
+            .unwrap()
+            .1
+            .clone(),
+    )
+    .unwrap();
     assert!(!core.contains("Balchunas"), "creator gone: {core}");
 }
 
@@ -62,7 +109,8 @@ fn roundtrip_zip_opens_and_parses() {
         let f = std::fs::File::create(&buf).unwrap();
         let mut zw = zip::ZipWriter::new(f);
         for (n, b) in &out {
-            zw.start_file(n.as_str(), SimpleFileOptions::default()).unwrap();
+            zw.start_file(n.as_str(), SimpleFileOptions::default())
+                .unwrap();
             zw.write_all(b).unwrap();
         }
         zw.finish().unwrap();
@@ -71,21 +119,52 @@ fn roundtrip_zip_opens_and_parses() {
     let mut z = zip::ZipArchive::new(f).unwrap();
     assert_eq!(z.len(), 5); // one part removed
     let mut doc = String::new();
-    z.by_name("word/document.xml").unwrap().read_to_string(&mut doc).unwrap();
+    z.by_name("word/document.xml")
+        .unwrap()
+        .read_to_string(&mut doc)
+        .unwrap();
     assert!(doc.starts_with("<w:document"));
 }
 
 #[test]
 fn custom_policy_controls_keys() {
     let mut map = std::collections::BTreeMap::new();
-    map.insert("dc:title".to_string(), quill::scrub::scrub::CustomAction::Word("keep".into()));
-    map.insert("TotalTime".to_string(), quill::scrub::scrub::CustomAction::Replace { replace: "42".into() });
+    map.insert(
+        "dc:title".to_string(),
+        quill::scrub::scrub::CustomAction::Word("keep".into()),
+    );
+    map.insert(
+        "TotalTime".to_string(),
+        quill::scrub::scrub::CustomAction::Replace {
+            replace: "42".into(),
+        },
+    );
     let (out, report) = scrub_bytes(fixture(), Policy::Custom, Some(map)).unwrap();
-    let app = String::from_utf8(out.iter().find(|(n, _)| n == "docProps/app.xml").unwrap().1.clone()).unwrap();
-    assert!(app.contains("<TotalTime>42</TotalTime>"), "custom replace: {app}");
-    assert!(report.iter().any(|r| r.key == "TotalTime" && r.action.contains("replaced")));
+    let app = String::from_utf8(
+        out.iter()
+            .find(|(n, _)| n == "docProps/app.xml")
+            .unwrap()
+            .1
+            .clone(),
+    )
+    .unwrap();
+    assert!(
+        app.contains("<TotalTime>42</TotalTime>"),
+        "custom replace: {app}"
+    );
+    assert!(report
+        .iter()
+        .any(|r| r.key == "TotalTime" && r.action.contains("replaced")));
     assert!(!report.iter().any(|r| r.key == "dc:title"));
-    assert!(String::from_utf8(out.iter().find(|(n, _)| n == "docProps/core.xml").unwrap().1.clone()).unwrap().contains("<dc:title>Sermon Notes</dc:title>"));
+    assert!(String::from_utf8(
+        out.iter()
+            .find(|(n, _)| n == "docProps/core.xml")
+            .unwrap()
+            .1
+            .clone()
+    )
+    .unwrap()
+    .contains("<dc:title>Sermon Notes</dc:title>"));
     // unused risk classification still reachable for tests
     let _ = Risk::Structural;
 }
