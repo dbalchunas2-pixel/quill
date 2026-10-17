@@ -6,6 +6,7 @@
 use clap::{Parser, Subcommand};
 use quill::scrub::docx::DocxHandler;
 use quill::scrub::format::FormatHandler;
+use quill::scrub::pdf::PdfHandler;
 use quill::scrub::scrub::Policy;
 
 #[derive(Parser)]
@@ -21,11 +22,11 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// List and classify every part inside a DOCX
+    /// List and classify every part inside a document
     Inventory { doc: String },
     /// List every metadata key with its risk class
     Keys { doc: String },
-    /// Scrub a DOCX according to a policy, writing a new file + JSON report
+    /// Scrub a document according to a policy, writing a new file + JSON report
     Scrub {
         doc: String,
         #[arg(short, long)]
@@ -37,16 +38,33 @@ enum Cmd {
     },
 }
 
+fn is_pdf(path: &str) -> bool {
+    path.to_lowercase().ends_with(".pdf")
+}
+
+fn handler_for(path: &str) -> anyhow::Result<Box<dyn FormatHandler>> {
+    if is_pdf(path) {
+        Ok(Box::new(PdfHandler))
+    } else if path.to_lowercase().ends_with(".docx") {
+        Ok(Box::new(DocxHandler))
+    } else {
+        anyhow::bail!("unsupported format; use .docx or .pdf")
+    }
+}
+
 fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
-    let handler = DocxHandler;
     match cli.cmd {
         Cmd::Inventory { doc } => {
-            let rows = handler.inventory(&doc)?;
-            quill::scrub::inventory::print_rows(&rows);
+            let rows = handler_for(&doc)?.inventory(&doc)?;
+            if is_pdf(&doc) {
+                quill::scrub::pdf::print_rows(&rows);
+            } else {
+                quill::scrub::inventory::print_rows(&rows);
+            }
         }
         Cmd::Keys { doc } => {
-            let rows = handler.key_inventory(&doc)?;
+            let rows = handler_for(&doc)?.key_inventory(&doc)?;
             quill::scrub::keys::print_rows(&rows);
         }
         Cmd::Scrub {
@@ -70,6 +88,7 @@ fn main() -> anyhow::Result<()> {
                 }
                 None => None,
             };
+            let handler = handler_for(&doc)?;
             let (report, report_path) = handler.scrub(&doc, &out, p, custom_map.as_ref())?;
             quill::scrub::scrub::print_report(&report, &report_path);
         }

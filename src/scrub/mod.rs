@@ -5,5 +5,6 @@ pub mod docx;
 pub mod format;
 pub mod inventory;
 pub mod keys;
+pub mod pdf;
 #[allow(clippy::module_inception)]
 pub mod scrub;

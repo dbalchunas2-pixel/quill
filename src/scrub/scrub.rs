@@ -3,6 +3,7 @@
 
 use anyhow::Context;
 use serde::Serialize;
+use std::collections::HashSet;
 use std::io::{Read, Write};
 use zip::write::SimpleFileOptions;
 
@@ -215,6 +216,89 @@ fn is_xml_part(name: &str) -> bool {
     l.ends_with(".xml") || l.ends_with(".rels")
 }
 
+fn normalize_content_type_part_name(name: &str) -> String {
+    if name.starts_with('/') {
+        name.to_lowercase()
+    } else {
+        format!("/{name}").to_lowercase()
+    }
+}
+
+fn prune_content_types(
+    xml: &str,
+    removed_parts: &HashSet<String>,
+    remaining_parts: &[String],
+    report: &mut Vec<ReportEntry>,
+) -> String {
+    let override_tag_re = regex::Regex::new(r#"<(?:\w+:)?Override\b[^>]*?/?>"#).unwrap();
+    let default_tag_re = regex::Regex::new(r#"<(?:\w+:)?Default\b[^>]*?/?>"#).unwrap();
+    let part_name_re = regex::Regex::new(r#"\bPartName\s*=\s*"([^"]+)""#).unwrap();
+    let extension_re = regex::Regex::new(r#"\bExtension\s*=\s*"([^"]+)""#).unwrap();
+
+    let mut used_extensions: HashSet<String> = HashSet::new();
+    for part in remaining_parts {
+        if part.eq_ignore_ascii_case("[content_types].xml") {
+            continue;
+        }
+        if let Some((_, ext)) = part.rsplit_once('.') {
+            used_extensions.insert(ext.to_lowercase());
+        }
+    }
+
+    let mut out = String::with_capacity(xml.len());
+    let mut cursor = 0;
+    for m in override_tag_re.find_iter(xml) {
+        out.push_str(&xml[cursor..m.start()]);
+        let tag = m.as_str();
+        let mut keep = true;
+        if let Some(cap) = part_name_re.captures(tag) {
+            let part_name = normalize_content_type_part_name(&cap[1]);
+            if removed_parts.contains(&part_name) {
+                report.push(ReportEntry {
+                    part: "[Content_Types].xml".into(),
+                    key: "Override".into(),
+                    old: cap[1].to_string(),
+                    new: "".into(),
+                    action: "removed".into(),
+                });
+                keep = false;
+            }
+        }
+        if keep {
+            out.push_str(tag);
+        }
+        cursor = m.end();
+    }
+    out.push_str(&xml[cursor..]);
+
+    let mut final_xml = String::with_capacity(out.len());
+    cursor = 0;
+    for m in default_tag_re.find_iter(&out) {
+        final_xml.push_str(&out[cursor..m.start()]);
+        let tag = m.as_str();
+        let mut keep = true;
+        if let Some(cap) = extension_re.captures(tag) {
+            let ext = cap[1].to_lowercase();
+            if !used_extensions.contains(&ext) {
+                report.push(ReportEntry {
+                    part: "[Content_Types].xml".into(),
+                    key: "Default".into(),
+                    old: cap[1].to_string(),
+                    new: "".into(),
+                    action: "removed".into(),
+                });
+                keep = false;
+            }
+        }
+        if keep {
+            final_xml.push_str(tag);
+        }
+        cursor = m.end();
+    }
+    final_xml.push_str(&out[cursor..]);
+    final_xml
+}
+
 #[allow(clippy::type_complexity)]
 pub fn scrub_bytes(
     entries: Vec<(String, Vec<u8>)>,
@@ -223,6 +307,7 @@ pub fn scrub_bytes(
 ) -> anyhow::Result<(Vec<(String, Vec<u8>)>, Vec<ReportEntry>)> {
     let mut report: Vec<ReportEntry> = Vec::new();
     let mut out: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut removed_parts: HashSet<String> = HashSet::new();
     for (name, bytes) in entries {
         let lower = name.to_lowercase();
         let is_props = lower.starts_with("docprops/") || lower.starts_with("customxml/");
@@ -241,6 +326,7 @@ pub fn scrub_bytes(
                             new: "".into(),
                             action: format!("removed (AI: {marker})"),
                         });
+                        removed_parts.insert(normalize_content_type_part_name(&lower));
                         continue;
                     }
                 }
@@ -278,6 +364,24 @@ pub fn scrub_bytes(
             out.push((name, bytes));
         }
     }
+    if !removed_parts.is_empty() {
+        let remaining_parts: Vec<String> = out.iter().map(|(name, _)| name.to_lowercase()).collect();
+        if let Some((_, bytes)) = out
+            .iter_mut()
+            .find(|(name, _)| name.eq_ignore_ascii_case("[Content_Types].xml"))
+        {
+            if let Ok(content_types_xml) = String::from_utf8(bytes.clone()) {
+                *bytes = prune_content_types(
+                    &content_types_xml,
+                    &removed_parts,
+                    &remaining_parts,
+                    &mut report,
+                )
+                .into_bytes();
+            }
+        }
+    }
+
     Ok((out, report))
 }
 /// Path of the JSON report written next to a scrubbed output file.
