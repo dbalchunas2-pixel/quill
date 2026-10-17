@@ -39,6 +39,18 @@ const IDENTIFYING: [&str; 7] = [
     "appversion",
 ];
 
+/// Parts that ARE the document body, not metadata: their text runs and
+/// attributes must never show up in the key inventory.
+fn is_body_part(part: &str) -> bool {
+    let p = part.to_ascii_lowercase();
+    p == "content.xml"
+        || p.starts_with("word/document")
+        || p.starts_with("word/footnotes")
+        || p.starts_with("word/endnotes")
+        || p.starts_with("word/header")
+        || p.starts_with("word/footer")
+}
+
 pub fn classify_key(key: &str) -> Risk {
     let lower = key.to_lowercase();
     if AI_MARKERS.iter().any(|m| lower.contains(m)) {
@@ -51,6 +63,11 @@ pub fn classify_key(key: &str) -> Risk {
         || lower.starts_with("w:rsid")
         || lower.contains("revision")
         || lower == "totaltime"
+        || lower == "generator"
+        || lower == "created"
+        || lower == "modified"
+        || lower == "keywords"
+        || lower == "keyword"
         || lower == "template"
     {
         return Risk::Behavioral;
@@ -100,7 +117,7 @@ fn scan_xml(part: &str, xml: &str, out: &mut Vec<KeyRow>) {
 pub fn scan_part(part: &str, bytes: &[u8], out: &mut Vec<KeyRow>) {
     let lower = part.to_lowercase();
     let is_xml = lower.ends_with(".xml") || lower.ends_with(".rels");
-    if !is_xml {
+    if !is_xml || is_body_part(part) {
         return;
     }
     let Ok(xml) = std::str::from_utf8(bytes) else {

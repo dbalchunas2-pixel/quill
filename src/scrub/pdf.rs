@@ -296,12 +296,12 @@ impl FormatHandler for PdfHandler {
                                 .find(|(ck, _)| ck.eq_ignore_ascii_case(&key))
                                 .map(|(_, v)| v)
                         });
-                        let action: Option<String> = if let Some(ca) = custom_hit {
+                        let action: Option<(&str, Option<String>)> = if let Some(ca) = custom_hit {
                             match ca {
                                 CustomAction::Word(w) if w.eq_ignore_ascii_case("keep") => None,
-                                CustomAction::Word(_) => Some("removed".into()),
+                                CustomAction::Word(_) => Some(("removed", None)),
                                 CustomAction::Replace { replace } => {
-                                    Some(format!("replaced -> {replace}"))
+                                    Some(("replaced", Some(replace.clone())))
                                 }
                             }
                         } else {
@@ -316,24 +316,24 @@ impl FormatHandler for PdfHandler {
                                             | "lastprinted"
                                     );
                             if safe_remove_behavioral_date {
-                                Some("removed".into())
+                                Some(("removed", None))
                             } else {
                                 match decide(pdf_classify(&key), policy) {
                                     "keep" => None,
-                                    "placeholder" => Some("replaced -> [REDACTED]".into()),
+                                    "placeholder" => Some(("replaced", Some("[REDACTED]".to_string()))),
                                     "normalize" => {
-                                        Some(format!("replaced -> {}", normalized_value(&key)))
+                                        Some(("replaced", Some(normalized_value(&key).to_string())))
                                     }
-                                    _ => Some("removed".into()),
+                                    _ => Some(("removed", None)),
                                 }
                             }
                         };
-                        if let Some(a) = action {
+                        if let Some((a, new_opt)) = action {
                             let removed = a == "removed";
                             let new_val = if removed {
                                 String::new()
                             } else {
-                                a.split("-> ").nth(1).unwrap_or("[REDACTED]").to_string()
+                                new_opt.unwrap_or_else(|| "[REDACTED]".to_string())
                             };
                             if removed {
                                 dict.remove(&k);
@@ -351,7 +351,7 @@ impl FormatHandler for PdfHandler {
                                 key,
                                 old,
                                 new: new_val,
-                                action: a.split(" ->").next().unwrap_or(&a).to_string(),
+                                action: a.to_string(),
                             });
                         }
                     }

@@ -117,20 +117,20 @@ fn rewrite_flat_elements(
                 result.push_str(m.as_str());
                 None
             }
-            Act::Remove => Some("removed".to_string()),
+            Act::Remove => Some(("removed".to_string(), String::new())),
             Act::ReplaceVal(v) => {
                 result.push_str(&format!("<{open_name}{attrs}>{v}</{close_name}>"));
-                Some(format!("replaced -> {v}"))
+                Some(("replaced".to_string(), v))
             }
         };
         last = m.end();
-        if let Some(a) = action {
+        if let Some((a, new_v)) = action {
             report.push(ReportEntry {
                 part: part.into(),
                 key: local,
                 old,
-                new: a.split("-> ").nth(1).unwrap_or("").to_string(),
-                action: a.split(" ->").next().unwrap_or(&a).to_string(),
+                new: new_v,
+                action: a,
             });
         }
     }

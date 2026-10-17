@@ -150,7 +150,7 @@ fn rewrite_meta(
                     key: local,
                     old,
                     new: v.clone(),
-                    action: format!("replaced -> {v}"),
+                    action: "replaced".into(),
                 });
             }
         }
