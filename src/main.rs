@@ -40,6 +40,12 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Manage the custom dictionary (accept/reject word lists)
+    Dict {
+        #[command(subcommand)]
+        action: DictAction,
+    },
+
     /// Explain what a rule id means in plain English
     Explain { rule_id: String },
     /// Watch a directory and scrub every new or changed document
@@ -56,6 +62,24 @@ enum Cmd {
         interval: f64,
         #[arg(long)]
         custom: Option<String>,
+    },
+}
+#[derive(clap::Subcommand)]
+enum DictAction {
+    /// Add a word to the accept list (or reject list with --reject)
+    Add {
+        word: String,
+        /// Add to the reject list instead: always flag this word
+        #[arg(long)]
+        reject: bool,
+    },
+    /// Remove a word from both lists
+    Remove { word: String },
+    /// Print the custom dictionary
+    List {
+        /// Emit JSON
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -108,6 +132,49 @@ fn main() -> anyhow::Result<()> {
         Cmd::Check { doc, json } => {
             quill::check::run(&doc, json)?;
         }
+        Cmd::Dict { action } => match action {
+            DictAction::Add { word, reject } => {
+                let path = quill::dict::DictConfig::config_path();
+                let mut cfg = quill::dict::DictConfig::load(&path)?;
+                if cfg.add(&word, reject) {
+                    cfg.save(&path)?;
+                    let list = if reject { "reject" } else { "accept" };
+                    println!("added {word} to {list} ({path})");
+                } else {
+                    println!("{word} already present");
+                }
+            }
+            DictAction::Remove { word } => {
+                let path = quill::dict::DictConfig::config_path();
+                let mut cfg = quill::dict::DictConfig::load(&path)?;
+                if cfg.remove(&word) {
+                    cfg.save(&path)?;
+                    println!("removed {word} ({path})");
+                } else {
+                    println!("{word} not in dictionary");
+                }
+            }
+            DictAction::List { json } => {
+                let path = quill::dict::DictConfig::config_path();
+                let cfg = quill::dict::DictConfig::load(&path)?;
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&cfg)?);
+                } else {
+                    let a = if cfg.accept.is_empty() {
+                        "-".to_string()
+                    } else {
+                        cfg.accept.join(", ")
+                    };
+                    let r = if cfg.reject.is_empty() {
+                        "-".to_string()
+                    } else {
+                        cfg.reject.join(", ")
+                    };
+                    println!("accept: {a}");
+                    println!("reject: {r}");
+                }
+            }
+        },
         Cmd::Explain { rule_id } => {
             let engine = quill::engine::Engine::new();
             match engine.explain(&rule_id) {

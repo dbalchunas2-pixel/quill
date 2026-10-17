@@ -7,9 +7,10 @@
 //! into the checked text, and the fix actions a later pass can apply.
 
 use harper_core::linting::{LintGroup, Suggestion};
-use harper_core::spell::FstDictionary;
-use harper_core::{Dialect, Document};
+use harper_core::spell::{FstDictionary, MergedDictionary, MutableDictionary};
+use harper_core::{Dialect, DictWordMetadata, Document};
 use serde::Serialize;
+use std::sync::Arc;
 
 /// The action a later fix pass can take for one suggestion.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -43,6 +44,7 @@ pub struct CheckSuggestion {
 
 pub struct Engine {
     linter: LintGroup,
+    reject: Vec<String>,
 }
 
 impl Default for Engine {
@@ -74,10 +76,26 @@ pub(crate) fn char_slice(text: &str, start: usize, end: usize) -> String {
 }
 
 impl Engine {
+    /// A plain curated-dictionary engine.
     pub fn new() -> Self {
-        let dictionary = FstDictionary::curated();
+        Self::with_config(&crate::dict::DictConfig::default())
+    }
+
+    /// An engine whose dictionary also accepts custom words and whose
+    /// check pass always flags reject-listed words.
+    pub fn with_config(config: &crate::dict::DictConfig) -> Self {
+        let mut merged = MergedDictionary::new();
+        merged.add_dictionary(FstDictionary::curated());
+        if !config.accept.is_empty() {
+            let mut custom = MutableDictionary::new();
+            for word in &config.accept {
+                custom.append_word_str(word, DictWordMetadata::default());
+            }
+            merged.add_dictionary(Arc::new(custom));
+        }
         Self {
-            linter: LintGroup::new_curated(dictionary, Dialect::American),
+            linter: LintGroup::new_curated(Arc::new(merged), Dialect::American),
+            reject: config.reject.clone(),
         }
     }
 
@@ -108,6 +126,28 @@ impl Engine {
                 });
             }
         }
+        // Reject list: flag these wherever they appear, curated
+        // dictionary or not. Runs after the linter so both sources
+        // contribute to one sorted report.
+        for word in &self.reject {
+            if word.is_empty() {
+                continue;
+            }
+            let pattern = format!("(?i)\\b{}\\b", regex::escape(word));
+            let re = regex::Regex::new(&pattern).unwrap();
+            for m in re.find_iter(text) {
+                let cs = text[..m.start()].chars().count();
+                let ce = cs + text[m.start()..m.end()].chars().count();
+                out.push(CheckSuggestion {
+                    rule_id: "Rejected word".to_string(),
+                    message: format!("\"{word}\" is on your custom reject list (see quill dict)."),
+                    char_start: cs,
+                    char_end: ce,
+                    text: char_slice(text, cs, ce),
+                    fixes: vec![FixAction::Suggest],
+                });
+            }
+        }
         out.sort_by_key(|s| (s.char_start, s.char_end));
         out
     }
@@ -115,11 +155,11 @@ impl Engine {
     /// One-line plain-English explanation for a rule id, sourced from harper
     /// rule metadata plus QUILL's local explanations map.
     pub fn explain(&self, rule_id: &str) -> Option<String> {
+        if let Some(note) = crate::explanations::local(rule_id) {
+            return Some(note.to_string());
+        }
         let base = self.linter.all_descriptions().get(rule_id)?.to_string();
-        Some(match crate::explanations::local(rule_id) {
-            Some(note) => format!("{base} {note}"),
-            None => base,
-        })
+        Some(base)
     }
 }
 

@@ -26,6 +26,7 @@ static RULES: &[(&str, &str)] = &[
     ),
     ("Capitalization", "QUILL treats the first word after a paragraph break or sentence end as the start of a sentence."),
     ("Repeated words", "QUILL flags consecutive duplicate words; a fix removes the second copy."),
+    ("Rejected word", "QUILL flags words on your custom reject list (`quill dict add --reject`), even when the built-in dictionary knows them."),
 ];
 
 #[cfg(test)]

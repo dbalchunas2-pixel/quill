@@ -12,7 +12,8 @@ pub fn run(path: &str, json: bool) -> anyhow::Result<()> {
     let extracted = handler.extract_text(path)?;
 
     let started = std::time::Instant::now();
-    let mut engine = Engine::new();
+    let config = crate::dict::DictConfig::load(&crate::dict::DictConfig::config_path())?;
+    let mut engine = Engine::with_config(&config);
     let suggestions = engine.check(&extracted.text);
     let elapsed = started.elapsed();
 
