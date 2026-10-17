@@ -6,6 +6,7 @@
 use clap::{Parser, Subcommand};
 use quill::scrub::docx::DocxHandler;
 use quill::scrub::format::FormatHandler;
+use quill::scrub::odt::OdtHandler;
 use quill::scrub::pdf::PdfHandler;
 use quill::scrub::scrub::Policy;
 
@@ -47,8 +48,10 @@ fn handler_for(path: &str) -> anyhow::Result<Box<dyn FormatHandler>> {
         Ok(Box::new(PdfHandler))
     } else if path.to_lowercase().ends_with(".docx") {
         Ok(Box::new(DocxHandler))
+    } else if path.to_lowercase().ends_with(".odt") {
+        Ok(Box::new(OdtHandler))
     } else {
-        anyhow::bail!("unsupported format; use .docx or .pdf")
+        anyhow::bail!("unsupported format; use .docx, .odt or .pdf")
     }
 }
 
