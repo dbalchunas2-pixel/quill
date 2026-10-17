@@ -130,7 +130,7 @@ fn rtf_extracts_body_text_and_skips_destinations() {
     // Plain-run pieces map back to raw bytes equal to their text.
     for p in &e.pieces {
         let raw = &RTF[p.raw_start..p.raw_end];
-        if !raw.contains('\') {
+        if !raw.contains('\\') {
             assert_eq!(raw, p.text);
         }
     }

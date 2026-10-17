@@ -16,3 +16,8 @@ regex = "1"
 quick-xml = "0"
 lopdf = "0.45.0"
 harper-core = "=2.13.0"
+
+# Keep the bench gate honest: optimize dependencies under the dev/test
+# profile so harper-core runs at speed while quill itself stays debuggable.
+[profile.dev.package."*"]
+opt-level = 2

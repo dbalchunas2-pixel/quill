@@ -33,6 +33,15 @@ enum Cmd {
         #[arg(long)]
         custom: Option<String>,
     },
+    /// Check a document's body text and print suggestions grouped by span
+    Check {
+        doc: String,
+        /// Emit the report as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Explain what a rule id means in plain English
+    Explain { rule_id: String },
     /// Watch a directory and scrub every new or changed document
     Watch {
         /// Directory to watch
@@ -95,6 +104,18 @@ fn main() -> anyhow::Result<()> {
             let handler = quill::scrub::handler_for(&doc)?;
             let (report, report_path) = handler.scrub(&doc, &out, p, custom_map.as_ref())?;
             quill::scrub::scrub::print_report(&report, &report_path);
+        }
+        Cmd::Check { doc, json } => {
+            quill::check::run(&doc, json)?;
+        }
+        Cmd::Explain { rule_id } => {
+            let engine = quill::engine::Engine::new();
+            match engine.explain(&rule_id) {
+                Some(text) => println!("{rule_id}: {text}"),
+                None => anyhow::bail!(
+                    "unknown rule id {rule_id} (see harper rule names in check output)"
+                ),
+            }
         }
         Cmd::Watch {
             dir,
