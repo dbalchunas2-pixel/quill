@@ -1,0 +1,25 @@
+CONTEXT:
+- Project: QUILL, a free, open-source, local-first writing tool: document scrubber + grammar/style engine + voice-matched rewrites + provenance ledger.
+- Repo: ~/quill (this session works only inside it). License: Apache-2.0. Every source file starts with the Apache-2.0 header.
+- Intel reference (read-only): ~/quill-re/ - prior reverse-engineering findings for architecture study. QUILL code is written fresh; third-party code enters only via dependencies with license-compatible attribution recorded in NOTICE.md.
+- Architecture: engine = harper-core (Rust, Apache-2.0). Scrubber = format parsers producing a full key inventory + per-key rewrite. Voice = user-local style profile. Ledger = local hash-chained log (SHA-256). All features run offline by default; network calls exist only in the explicit BYO-LLM rewrite path, pointed at a user-configured endpoint.
+- Code quality bar: cargo fmt + cargo clippy clean, unit tests per module, integration test per user-facing command. Commit after each green test run with a conventional-commit message (feat:/fix:/test:/docs:).
+- Report at session end: files touched, commands that pass, blockers, and the single next step.
+
+MISSION: Ship the QUILL GUI (Tauri), an Obsidian plugin, and a VS Code LSP binary. v0.5.0.
+
+TASKS (in order):
+1. Tauri app in src-gui/: three panes - editor (textarea + syntax-light rendering), suggestion rail (cards with fix actions), scrubber view (the JSON report as a visual old -> new diff table). Commands call the existing library API (extract a lib crate from the CLI so GUI + CLI share it).
+2. Streaming: rewrite results render incrementally as hunks arrive (Tauri events).
+3. Obsidian plugin in plugins/obsidian/: manifest + main.js calling the quill binary (sidecar) for check + scrub of the active note; suggestion rendering as CM6 decorations.
+4. LSP: expose quill check as an LSP server (tower-lsp crate): publishDiagnostics for check, codeActions for fix, workspace command for scrub.
+5. macOS Services hook: document the Services integration + provide a Automator/Shortcuts shortcut template that pipes selected text or a file through `quill scrub`/`quill check`.
+6. Smoke tests: Tauri build succeeds; LSP responds to initialize + textDocument/full; plugin loads in a test vault.
+7. Tag v0.5.0.
+
+ACCEPTANCE GATES:
+- GUI scrubs a DOCX and shows the diff report visually.
+- LSP works in VS Code against a sample project.
+- Obsidian plugin checks and scrubs the active note.
+- cargo test passes; clippy clean; GUI build green.
+

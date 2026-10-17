@@ -1,0 +1,27 @@
+CONTEXT:
+- Project: QUILL, a free, open-source, local-first writing tool: document scrubber + grammar/style engine + voice-matched rewrites + provenance ledger.
+- Repo: ~/quill (this session works only inside it). License: Apache-2.0. Every source file starts with the Apache-2.0 header.
+- Intel reference (read-only): ~/quill-re/ - prior reverse-engineering findings for architecture study. QUILL code is written fresh; third-party code enters only via dependencies with license-compatible attribution recorded in NOTICE.md.
+- Architecture: engine = harper-core (Rust, Apache-2.0). Scrubber = format parsers producing a full key inventory + per-key rewrite. Voice = user-local style profile. Ledger = local hash-chained log (SHA-256). All features run offline by default; network calls exist only in the explicit BYO-LLM rewrite path, pointed at a user-configured endpoint.
+- Code quality bar: cargo fmt + cargo clippy clean, unit tests per module, integration test per user-facing command. Commit after each green test run with a conventional-commit message (feat:/fix:/test:/docs:).
+- Report at session end: files touched, commands that pass, blockers, and the single next step.
+
+MISSION: Build `quill scrub` for DOCX and ship it as v0.1.0 in this session.
+
+STACK DECISION (first 20 minutes): Rust with clap + quick-xml + zip crates. If the Rust build chain produces toolchain friction for more than 45 minutes, switch to Python (typer + lxml + zipfile) and note the switch in the session report; the architecture stays identical.
+
+TASKS (in order):
+1. Scaffold the repo: cargo init, crates: clap (CLI), zip, quick-xml, sha2, serde/serde_json, anyhow. Directory layout: src/main.rs (CLI), src/scrub/ (DOCX parser, key inventory, rewrite engine, report), tests/fixtures/ (generated DOCX files).
+2. DOCX part inventory: unzip in memory, enumerate every zip member, classify each (document, styles, docProps-core, docProps-app, docProps-custom, customXml/*, settings, people, revisions). Output: `quill inventory {DOC_PATH}` printing a table of parts + sizes + classifications.
+3. Key inventory: parse docProps/core.xml, docProps/app.xml, docProps/custom.xml, customXml/*, word/settings.xml, word/people.xml, word/document.xml. Emit every key with its current value and a risk class: IDENTIFYING (creator, lastModifiedBy, lastPrinted, Company, Manager, Author), BEHAVIORAL (rsid*, w:rsid*, revisionCount, totalTime, template), AI_PROVENANCE (any key under a Copilot/AI/machineGenerated namespace: match on case-insensitive substrings copilot, ai-generated, machinegenerated, aimetadata, llm), STRUCTURAL (everything else).
+4. Rewrite engine with policies per key class, selected by flag: `--policy safe` (IDENTIFYING -> generic placeholder, BEHAVIORAL -> normalized, AI_PROVENANCE -> removed, STRUCTURAL -> kept), `--policy deep` (IDENTIFYING/AI_PROVENANCE -> removed, BEHAVIORAL -> removed, STRUCTURAL -> kept), `--policy custom {FILE}` (JSON mapping key -> action: keep|remove|replace:{VALUE}).
+5. Scrub + report: `quill scrub {DOC_PATH} -o {OUT_PATH} --policy safe` writes a NEW file and a JSON report: per key {part, key, old, new, action}. Terminal table renders the same report.
+6. Round-trip tests: generate a DOCX fixture with python-docx or a checked-in fixture; after scrub, assert the zip opens, document.xml parses, and required parts are present.
+7. Tag v0.1.0 at the green run.
+
+ACCEPTANCE GATES:
+- `quill inventory`, `quill scrub`, and the JSON report all run on a real Word-authored DOCX.
+- The scrubbed file opens in Word and Pages with zero repair prompts.
+- The report shows old -> new for every changed key.
+- cargo test passes; clippy has zero warnings.
+

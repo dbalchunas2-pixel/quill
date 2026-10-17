@@ -1,0 +1,27 @@
+CONTEXT:
+- Project: QUILL, a free, open-source, local-first writing tool: document scrubber + grammar/style engine + voice-matched rewrites + provenance ledger.
+- Repo: ~/quill (this session works only inside it). License: Apache-2.0. Every source file starts with the Apache-2.0 header.
+- Intel reference (read-only): ~/quill-re/ - prior reverse-engineering findings for architecture study. QUILL code is written fresh; third-party code enters only via dependencies with license-compatible attribution recorded in NOTICE.md.
+- Architecture: engine = harper-core (Rust, Apache-2.0). Scrubber = format parsers producing a full key inventory + per-key rewrite. Voice = user-local style profile. Ledger = local hash-chained log (SHA-256). All features run offline by default; network calls exist only in the explicit BYO-LLM rewrite path, pointed at a user-configured endpoint.
+- Code quality bar: cargo fmt + cargo clippy clean, unit tests per module, integration test per user-facing command. Commit after each green test run with a conventional-commit message (feat:/fix:/test:/docs:).
+- Report at session end: files touched, commands that pass, blockers, and the single next step.
+
+MISSION: Build the Voice Lock profile, the BYO-LLM rewrite layer constrained by it, the Style Authenticity Meter v0, and the Provenance Ledger. v0.4.0.
+
+TASKS (in order):
+1. Voice profile: `quill voice build {CORPUS_DIR}` computes a stylometry profile from plain-text/markdown files: sentence-length distribution, punctuation frequencies, paragraph length, top function words, contraction rate, passive rate. Stored as JSON at ~/.config/quill/voice.json with a schema version.
+2. `quill voice score {FILE}`: distance score (0-100) between a document and the profile, with per-feature breakdown printed.
+3. Rewrite layer: `quill rewrite {FILE} --mode {proofread|formal|casual|concise}`. LLM config from ~/.config/quill/llm.json (provider: openai-compatible; fields: base_url, api_key_ref, model). Default base_url points at the local Ollama endpoint. The prompt template lives in the repo (src/rewrite/prompts/) and includes the voice profile summary plus the instruction to preserve meaning, length, and the user's stylistic features.
+4. `quill rewrite diff`: unified diff + voice-score before/after for the proposed rewrite; interactive accept/reject per hunk.
+5. Style Authenticity Meter v0: rule-based flags for AI-typical patterns (repeated stock phrases from a checked-in list, uniform sentence rhythm, em-dash density, formulaic paragraph openers) reported as suggestions with the same fix-action shape as harper suggestions.
+6. Provenance Ledger: ~/.local/share/quill/ledger.jsonl - each event {seq, prev_hash, hash, timestamp, op: scrub|rewrite|fix, document_fingerprint, changes_summary}. Hash = SHA-256 over the serialized event including prev_hash. `quill ledger verify` walks the chain and reports validity. `quill ledger show {DOC}` filters by document fingerprint.
+7. Every scrub/rewrite/fix command appends a ledger event.
+8. Tests: profile determinism on a fixed corpus, ledger tamper detection (flip a byte, verify fails), rewrite config error paths.
+9. Tag v0.4.0.
+
+ACCEPTANCE GATES:
+- voice build + score run on a real corpus; scores are deterministic.
+- rewrite produces a diff and honors the Ollama endpoint when reachable; when unreachable it exits with a clear configuration error.
+- ledger verify catches tampering in tests.
+- cargo test passes; clippy clean.
+
