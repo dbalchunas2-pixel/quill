@@ -90,7 +90,11 @@ fn rewrite_flat_elements(
         }
         let local = open_name.rsplit(':').next().unwrap().to_string();
         let old = cap[3].to_string();
-        let risk = classify_key(&local);
+        let risk = if ai_marker_in(&old).is_some() {
+            Risk::AiProvenance
+        } else {
+            classify_key(&local)
+        };
         let custom_hit: Option<&CustomAction> = custom.and_then(|c| {
             c.iter()
                 .find(|(k, _)| k.eq_ignore_ascii_case(&local))

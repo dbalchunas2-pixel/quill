@@ -64,6 +64,7 @@ pub fn classify_key(key: &str) -> Risk {
         || lower.contains("revision")
         || lower == "totaltime"
         || lower == "generator"
+        || lower == "application"
         || lower == "created"
         || lower == "modified"
         || lower == "keywords"
@@ -95,11 +96,18 @@ fn scan_xml(part: &str, xml: &str, out: &mut Vec<KeyRow>) {
         if value.is_empty() {
             continue;
         }
+        // A value naming an AI assistant marks provenance regardless of the
+        // key it lives in ("Drafted with Copilot" in doccomm, creator, ...).
+        let risk = if AI_MARKERS.iter().any(|m| value.to_lowercase().contains(m)) {
+            Risk::AiProvenance
+        } else {
+            classify_key(local)
+        };
         out.push(KeyRow {
             part: part.into(),
             key: local.into(),
             value,
-            risk: classify_key(local),
+            risk,
         });
     }
     let attr = regex::Regex::new(r#"\s([\w:.-]*rsid\w*)="[^"]*""#).unwrap();

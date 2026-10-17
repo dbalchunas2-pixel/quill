@@ -101,7 +101,21 @@ fn rewrite_meta(
         // AI markers in the element name or its attributes remove the whole
         // element under every policy.
         let hay = format!("{open_name} {attrs}");
-        let act: Act = if let Some(marker) = ai_marker_in(&hay) {
+        let custom_hit: Option<&CustomAction> = custom.and_then(|c| {
+            c.iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case(&local))
+                .map(|(_, v)| v)
+        });
+        let act: Act = if let Some(ca) = custom_hit {
+            // An explicit per-key override always wins, even over AI-marker
+            // removal (consistent with the docx/pdf/rtf handlers).
+            match ca {
+                CustomAction::Word(w) if w.eq_ignore_ascii_case("keep") => Act::Keep,
+                CustomAction::Word(_) => Act::Remove,
+                CustomAction::Replace { replace } => Act::ReplaceVal(replace.clone()),
+            }
+        } else if ai_marker_in(&hay).is_some() && policy != Policy::Custom {
+            let marker = ai_marker_in(&hay).unwrap();
             report.push(ReportEntry {
                 part: part.into(),
                 key: local.clone(),
@@ -113,24 +127,11 @@ fn rewrite_meta(
             last = m.end();
             continue;
         } else {
-            let custom_hit: Option<&CustomAction> = custom.and_then(|c| {
-                c.iter()
-                    .find(|(k, _)| k.eq_ignore_ascii_case(&local))
-                    .map(|(_, v)| v)
-            });
-            if let Some(ca) = custom_hit {
-                match ca {
-                    CustomAction::Word(w) if w.eq_ignore_ascii_case("keep") => Act::Keep,
-                    CustomAction::Word(_) => Act::Remove,
-                    CustomAction::Replace { replace } => Act::ReplaceVal(replace.clone()),
-                }
-            } else {
-                match decide(odt_classify(&local), policy) {
-                    "keep" => Act::Keep,
-                    "placeholder" => Act::ReplaceVal("[REDACTED]".to_string()),
-                    "normalize" => Act::ReplaceVal(normalized_value(&local).to_string()),
-                    _ => Act::Remove,
-                }
+            match decide(odt_classify(&local), policy) {
+                "keep" => Act::Keep,
+                "placeholder" => Act::ReplaceVal("[REDACTED]".to_string()),
+                "normalize" => Act::ReplaceVal(normalized_value(&local).to_string()),
+                _ => Act::Remove,
             }
         };
         result.push_str(&xml[last..m.start()]);
@@ -178,7 +179,7 @@ fn scan_meta(part: &str, xml: &str, out: &mut Vec<KeyRow>) {
         if value.is_empty() {
             continue;
         }
-        let hay = format!("{open} {attrs}");
+        let hay = format!("{open} {attrs} {value}");
         let risk = if ai_marker_in(&hay).is_some() {
             Risk::AiProvenance
         } else {
