@@ -273,7 +273,7 @@ pattern = 'x'
         let src = std::env::temp_dir().join("quill-pack-src");
         std::fs::create_dir_all(&src).unwrap();
         std::fs::write(src.join("rules.toml"), REGEX_TOML).unwrap();
-        let name = install(src.to_str().unwrap()).unwrap();
+        let _name = install(src.to_str().unwrap()).unwrap();
 
         let loaded = load_enabled().unwrap();
         assert_eq!(loaded.len(), 1);
