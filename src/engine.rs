@@ -6,7 +6,7 @@
 //! Every finding carries its rule id, a plain-English message, char offsets
 //! into the checked text, and the fix actions a later pass can apply.
 
-use harper_core::linting::{LintGroup, Suggestion};
+use harper_core::linting::{LintGroup, Linter, Suggestion};
 use harper_core::spell::{FstDictionary, MergedDictionary, MutableDictionary};
 use harper_core::{Dialect, DictWordMetadata, Document};
 use serde::Serialize;
@@ -33,6 +33,8 @@ pub struct CheckSuggestion {
     pub rule_id: String,
     /// Plain-English message.
     pub message: String,
+    /// error | warning | suggestion
+    pub level: String,
     /// Char offsets into the checked text.
     pub char_start: usize,
     pub char_end: usize,
@@ -45,6 +47,7 @@ pub struct CheckSuggestion {
 pub struct Engine {
     linter: LintGroup,
     reject: Vec<String>,
+    pack_rules: Vec<crate::pack::PackRule>,
 }
 
 impl Default for Engine {
@@ -96,6 +99,7 @@ impl Engine {
         Self {
             linter: LintGroup::new_curated(Arc::new(merged), Dialect::American),
             reject: config.reject.clone(),
+            pack_rules: Vec::new(),
         }
     }
 
@@ -108,6 +112,10 @@ impl Engine {
         }
     }
 
+    /// Add loaded pack rules; check runs them after the curated linter.
+    pub fn add_pack_rules(&mut self, rules: Vec<crate::pack::PackRule>) {
+        self.pack_rules.extend(rules);
+    }
     /// Run every curated rule over `text`; suggestions come back sorted by
     /// span so reports group cleanly.
     pub fn check(&mut self, text: &str) -> Vec<CheckSuggestion> {
@@ -119,6 +127,7 @@ impl Engine {
                 out.push(CheckSuggestion {
                     rule_id: rule_id.clone(),
                     message: lint.message.clone(),
+                    level: "warning".to_string(),
                     char_start: lint.span.start,
                     char_end: lint.span.end,
                     text: char_slice(text, lint.span.start, lint.span.end),
@@ -140,12 +149,47 @@ impl Engine {
                 let ce = cs + text[m.start()..m.end()].chars().count();
                 out.push(CheckSuggestion {
                     rule_id: "Rejected word".to_string(),
+                    level: "error".to_string(),
                     message: format!("\"{word}\" is on your custom reject list (see quill dict)."),
                     char_start: cs,
                     char_end: ce,
                     text: char_slice(text, cs, ce),
                     fixes: vec![FixAction::Suggest],
                 });
+            }
+        }
+        // Pack rules: regex rules scan the text; Weir rules run over
+        // the same parsed document.
+        for rule in &mut self.pack_rules {
+            match &mut rule.kind {
+                crate::pack::RuleKind::Regex(re) => {
+                    for m in re.find_iter(text) {
+                        let cs = text[..m.start()].chars().count();
+                        let ce = cs + text[m.start()..m.end()].chars().count();
+                        out.push(CheckSuggestion {
+                            rule_id: rule.name.clone(),
+                            message: rule.message.clone(),
+                            level: rule.level.clone(),
+                            char_start: cs,
+                            char_end: ce,
+                            text: char_slice(text, cs, ce),
+                            fixes: vec![rule.fix.clone()],
+                        });
+                    }
+                }
+                crate::pack::RuleKind::Weir(w) => {
+                    for lint in w.lint(&document) {
+                        out.push(CheckSuggestion {
+                            rule_id: rule.name.clone(),
+                            message: rule.message.clone(),
+                            level: rule.level.clone(),
+                            char_start: lint.span.start,
+                            char_end: lint.span.end,
+                            text: char_slice(text, lint.span.start, lint.span.end),
+                            fixes: lint.suggestions.iter().map(Self::fix_from).collect(),
+                        });
+                    }
+                }
             }
         }
         out.sort_by_key(|s| (s.char_start, s.char_end));

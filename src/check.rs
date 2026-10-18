@@ -14,6 +14,7 @@ pub fn run(path: &str, json: bool) -> anyhow::Result<()> {
     let started = std::time::Instant::now();
     let config = crate::dict::DictConfig::load(&crate::dict::DictConfig::config_path())?;
     let mut engine = Engine::with_config(&config);
+    engine.add_pack_rules(crate::pack::load_enabled()?);
     let suggestions = engine.check(&extracted.text);
     let elapsed = started.elapsed();
 
@@ -49,7 +50,7 @@ pub fn run(path: &str, json: bool) -> anyhow::Result<()> {
         let group = &suggestions[start..i];
         println!("  [{}..{}] {}", cs, ce, group[0].text);
         for s in group {
-            println!("    {}: {}", s.rule_id, s.message);
+            println!("    [{}] {}: {}", s.level, s.rule_id, s.message);
             for fix in &s.fixes {
                 match fix {
                     crate::engine::FixAction::Replace(text) => {

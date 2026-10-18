@@ -40,6 +40,11 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Manage rule packs (TOML rule directories)
+    Pack {
+        #[command(subcommand)]
+        action: PackAction,
+    },
     /// Manage the custom dictionary (accept/reject word lists)
     Dict {
         #[command(subcommand)]
@@ -81,6 +86,21 @@ enum DictAction {
         #[arg(long)]
         json: bool,
     },
+}
+#[derive(clap::Subcommand)]
+enum PackAction {
+    /// Install a pack from a directory of TOML rule files
+    Install { path: String },
+    /// List installed packs and their rule counts
+    List {
+        /// Emit JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Re-enable a disabled pack
+    Enable { name: String },
+    /// Disable a pack without uninstalling it
+    Disable { name: String },
 }
 
 fn parse_policy(s: &str) -> anyhow::Result<Policy> {
@@ -132,6 +152,37 @@ fn main() -> anyhow::Result<()> {
         Cmd::Check { doc, json } => {
             quill::check::run(&doc, json)?;
         }
+        Cmd::Pack { action } => match action {
+            PackAction::Install { path } => {
+                let name = quill::pack::install(&path)?;
+                println!("installed pack {name}");
+            }
+            PackAction::List { json } => {
+                let packs = quill::pack::list()?;
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&packs)?);
+                } else if packs.is_empty() {
+                    println!("no packs installed");
+                } else {
+                    for p in packs {
+                        let name = p.name.clone();
+                        let rules = p.rules;
+                        println!(
+                            "{name}: {rules} rule(s), {}",
+                            if p.enabled { "enabled" } else { "disabled" }
+                        );
+                    }
+                }
+            }
+            PackAction::Enable { name } => {
+                quill::pack::set_enabled(&name, true)?;
+                println!("enabled {name}");
+            }
+            PackAction::Disable { name } => {
+                quill::pack::set_enabled(&name, false)?;
+                println!("disabled {name}");
+            }
+        },
         Cmd::Dict { action } => match action {
             DictAction::Add { word, reject } => {
                 let path = quill::dict::DictConfig::config_path();

@@ -1,0 +1,69 @@
+[percent_rule]
+name = "ap-percent-symbol"
+message = "AP style uses the % sign with figures: 5%."
+level = "warning"
+fix = "suggest"
+pattern = '\b\d+\s+percent\b'
+
+[month_rule]
+name = "ap-month-abbrev-before-date"
+message = "AP abbreviates these months before a date: Sept. 5, Jan. 12."
+level = "suggestion"
+pattern = '\b(September|October|November|December|January|February|August)\s+\d{1,2}\b'
+
+[website_rule]
+name = "ap-website-one-word"
+message = "AP style: website is one word."
+level = "warning"
+fix = { replace = "website" }
+pattern = '\bweb\s+site\b'
+
+[email_rule]
+name = "ap-email-no-hyphen"
+message = "AP style: email has no hyphen."
+level = "warning"
+fix = { replace = "email" }
+pattern = '\be-mail\b'
+
+[alright_rule]
+name = "ap-all-right"
+message = "AP style: use all right, never alright."
+level = "warning"
+fix = { replace = "all right" }
+pattern = '\balright\b'
+
+[towards_rule]
+name = "ap-toward"
+message = "AP style uses toward, not towards."
+level = "warning"
+fix = { replace = "toward" }
+pattern = '\btowards\b'
+
+[numstart_rule]
+name = "ap-spellout-sentence-start"
+message = "AP style spells out numbers that begin a sentence."
+level = "suggestion"
+pattern = '(?m)^\s*\d+ \b'
+
+[age_rule]
+name = "ap-age-compound"
+message = "AP style compounds ages used as modifiers: a 6-year-old scout."
+level = "suggestion"
+pattern = '\b\d+\s+years?\s+old\b'
+
+[over_rule]
+name = "ap-over-more-than"
+message = "AP style now allows over for quantities; more than can read as more precise."
+level = "suggestion"
+pattern = '\bover \d\b'
+
+[data_rule]
+name = "ap-data-plural"
+message = "AP style treats data as plural in formal copy: the data are."
+level = "suggestion"
+weir = '''
+expr main <(data is), (data was)>
+let message "AP style treats data as plural in formal copy: the data are."
+let description "Flags singular verbs after data."
+let becomes "data are"
+'''

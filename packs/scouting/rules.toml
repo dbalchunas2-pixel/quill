@@ -1,0 +1,69 @@
+[rebrand_rule]
+name = "scouting-america-rebrand"
+message = "The organization is now Scouting America (2024 rebrand)."
+level = "warning"
+fix = { replace = "Scouting America" }
+pattern = '\bBoy Scouts? of America\b'
+
+[eagle_rule]
+name = "eagle-scout-capitalize"
+message = "Capitalize the rank: Eagle Scout."
+level = "warning"
+fix = { replace = "Eagle Scout" }
+pattern = '\beagle scout\b'
+
+[eaglerank_rule]
+name = "eagle-rank-capitalize"
+message = "Capitalize the rank: Eagle rank."
+level = "warning"
+fix = { replace = "Eagle rank" }
+pattern = '\beagle rank\b'
+
+[sm_rule]
+name = "scoutmaster-one-word"
+message = "Scoutmaster is one word, no space."
+level = "warning"
+fix = { replace = "Scoutmaster" }
+pattern = '\bscout\s+master\b'
+
+[cub_rule]
+name = "cub-scout-capitalize"
+message = "Capitalize the program: Cub Scout."
+level = "warning"
+fix = { replace = "Cub Scout" }
+pattern = '\bcub scouts?\b'
+
+[sea_rule]
+name = "sea-scout-capitalize"
+message = "Capitalize the program: Sea Scout."
+level = "warning"
+fix = { replace = "Sea Scout" }
+pattern = '\bsea scouts?\b'
+
+[coh_rule]
+name = "court-of-honor-capitalize"
+message = "Capitalize the event: Court of Honor."
+level = "warning"
+fix = { replace = "Court of Honor" }
+pattern = '\bcourt of honor\b'
+
+[oath_rule]
+name = "scout-oath-capitalize"
+message = "Capitalize: Scout Oath."
+level = "warning"
+fix = { replace = "Scout Oath" }
+pattern = '\bscout oath\b'
+
+[wb_rule]
+name = "wood-badge-capitalize"
+message = "Capitalize the training award: Wood Badge."
+level = "warning"
+fix = { replace = "Wood Badge" }
+pattern = '\bwood badge\b'
+
+[oa_rule]
+name = "order-of-the-arrow-capitalize"
+message = "Capitalize the honor society: Order of the Arrow."
+level = "warning"
+fix = { replace = "Order of the Arrow" }
+pattern = '\border of the arrow\b'
