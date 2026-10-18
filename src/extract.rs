@@ -622,12 +622,22 @@ pub fn pdf(path: &str) -> anyhow::Result<ExtractedText> {
 }
 
 /// Dispatch extraction by the handler's format name.
+/// Whole-file text for plain-text formats: one piece, raw = file bytes.
+fn plain(path: &str) -> anyhow::Result<ExtractedText> {
+    let text = std::fs::read_to_string(path).with_context(|| format!("read {path}"))?;
+    let raw_len = text.len();
+    let mut b = PieceBuilder::new("(text)");
+    b.piece(&text, (0, raw_len));
+    Ok(b.finish())
+}
+
 pub fn extract(format: &str, path: &str) -> anyhow::Result<ExtractedText> {
     match format {
         "docx" => docx(path),
         "odt" => odt(path),
         "rtf" => rtf(path),
         "pdf" => pdf(path),
+        "txt" | "md" => plain(path),
         other => anyhow::bail!("unsupported format {other}"),
     }
 }

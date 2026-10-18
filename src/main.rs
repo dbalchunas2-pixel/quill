@@ -40,6 +40,19 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Apply check suggestions to a document, writing a new file
+    Fix {
+        doc: String,
+        /// Prompt per suggestion instead of applying safe fixes only
+        #[arg(long)]
+        interactive: bool,
+        /// Write the fixed document here (default: <stem>.fixed.<ext>)
+        #[arg(long)]
+        output: Option<String>,
+        /// Emit the report as JSON
+        #[arg(long)]
+        json: bool,
+    },
     /// Manage rule packs (TOML rule directories)
     Pack {
         #[command(subcommand)]
@@ -151,6 +164,14 @@ fn main() -> anyhow::Result<()> {
         }
         Cmd::Check { doc, json } => {
             quill::check::run(&doc, json)?;
+        }
+        Cmd::Fix {
+            doc,
+            interactive,
+            output,
+            json,
+        } => {
+            quill::fix::run(&doc, interactive, output.as_deref(), json)?;
         }
         Cmd::Pack { action } => match action {
             PackAction::Install { path } => {

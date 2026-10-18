@@ -21,7 +21,7 @@ fn accept_list_suppresses_spelling_flag() {
     assert!(!flagged.is_empty(), "without accept, the word is flagged");
     let clean = Engine::with_config(&cfg).check("jestermaxxing");
     assert!(
-        !clean.iter().any(|s| s.rule_id == "Spelling"),
+        !clean.iter().any(|s| s.rule_id == "SpellCheck"),
         "accept list must suppress: {clean:?}"
     );
 }

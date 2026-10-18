@@ -8,8 +8,7 @@ use crate::engine::Engine;
 
 /// Run the engine over a document and print (or emit as JSON) the report.
 pub fn run(path: &str, json: bool) -> anyhow::Result<()> {
-    let handler = crate::scrub::handler_for(path)?;
-    let extracted = handler.extract_text(path)?;
+    let (_fmt, extracted) = crate::fix::extract_any(path)?;
 
     let started = std::time::Instant::now();
     let config = crate::dict::DictConfig::load(&crate::dict::DictConfig::config_path())?;

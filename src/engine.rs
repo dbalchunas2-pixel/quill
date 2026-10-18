@@ -7,7 +7,7 @@
 //! into the checked text, and the fix actions a later pass can apply.
 
 use harper_core::linting::{LintGroup, Linter, Suggestion};
-use harper_core::spell::{FstDictionary, MergedDictionary, MutableDictionary};
+use harper_core::spell::{Dictionary, FstDictionary, MergedDictionary, MutableDictionary};
 use harper_core::{Dialect, DictWordMetadata, Document};
 use serde::Serialize;
 use std::sync::Arc;
@@ -46,6 +46,7 @@ pub struct CheckSuggestion {
 
 pub struct Engine {
     linter: LintGroup,
+    dict: Arc<MergedDictionary>,
     reject: Vec<String>,
     pack_rules: Vec<crate::pack::PackRule>,
 }
@@ -96,8 +97,10 @@ impl Engine {
             }
             merged.add_dictionary(Arc::new(custom));
         }
+        let dict = Arc::new(merged);
         Self {
-            linter: LintGroup::new_curated(Arc::new(merged), Dialect::American),
+            linter: LintGroup::new_curated(dict.clone(), Dialect::American),
+            dict,
             reject: config.reject.clone(),
             pack_rules: Vec::new(),
         }
@@ -119,7 +122,7 @@ impl Engine {
     /// Run every curated rule over `text`; suggestions come back sorted by
     /// span so reports group cleanly.
     pub fn check(&mut self, text: &str) -> Vec<CheckSuggestion> {
-        let document = Document::new_plain_english_curated(text);
+        let document = Document::new_plain_english(text, &self.dict);
         let organized = self.linter.organized_lints(&document);
         let mut out: Vec<CheckSuggestion> = Vec::new();
         for (rule_id, lints) in organized {

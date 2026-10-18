@@ -6,6 +6,7 @@ pub mod dict;
 pub mod engine;
 pub mod explanations;
 pub mod extract;
+pub mod fix;
 pub mod pack;
 pub mod scrub;
 pub mod watch;

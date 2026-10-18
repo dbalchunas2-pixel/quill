@@ -21,7 +21,7 @@ pub fn all_ids() -> Vec<&'static str> {
 
 static RULES: &[(&str, &str)] = &[
     (
-        "Spelling",
+        "SpellCheck",
         "QUILL checks the word against the curated dictionary plus your custom dictionary (`quill dict add`).",
     ),
     ("Capitalization", "QUILL treats the first word after a paragraph break or sentence end as the start of a sentence."),
@@ -35,7 +35,7 @@ mod tests {
 
     #[test]
     fn local_notes_resolve_and_sort() {
-        assert!(local("Spelling").is_some());
+        assert!(local("SpellCheck").is_some());
         assert!(local("Nothing").is_none());
         let ids = all_ids();
         assert!(ids.windows(2).all(|w| w[0] <= w[1]));
