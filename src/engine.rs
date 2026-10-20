@@ -7,7 +7,7 @@
 //! into the checked text, and the fix actions a later pass can apply.
 
 use harper_core::linting::{LintGroup, Linter, Suggestion};
-use harper_core::spell::{Dictionary, FstDictionary, MergedDictionary, MutableDictionary};
+use harper_core::spell::{FstDictionary, MergedDictionary, MutableDictionary};
 use harper_core::{Dialect, DictWordMetadata, Document};
 use serde::Serialize;
 use std::sync::Arc;
