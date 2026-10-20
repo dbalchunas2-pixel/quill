@@ -29,6 +29,7 @@ pub enum Policy {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ReportEntry {
+    pub schema_version: u32,
     pub part: String,
     pub key: String,
     pub old: String,
@@ -130,7 +131,8 @@ fn rewrite_flat_elements(
         last = m.end();
         if let Some((a, new_v)) = action {
             report.push(ReportEntry {
-                part: part.into(),
+                schema_version: 1,
+part: part.into(),
                 key: local,
                 old,
                 new: new_v,
@@ -154,7 +156,8 @@ fn strip_behavioral_attrs(xml: &str, part: &str, report: &mut Vec<ReportEntry>) 
     if attr.is_match(xml) {
         let count = attr.find_iter(xml).count();
         report.push(ReportEntry {
-            part: part.into(),
+            schema_version: 1,
+part: part.into(),
             key: "w:rsid*".into(),
             old: format!("{count} attributes"),
             new: "".into(),
@@ -170,7 +173,8 @@ fn strip_rsids_block(xml: &str, part: &str, report: &mut Vec<ReportEntry>) -> St
     let block = regex::Regex::new(r#"(?s)\s*<w:rsids>.*?</w:rsids>"#).unwrap();
     if block.is_match(xml) {
         report.push(ReportEntry {
-            part: part.into(),
+            schema_version: 1,
+part: part.into(),
             key: "w:rsids".into(),
             old: "rsid block".into(),
             new: "".into(),
@@ -203,7 +207,8 @@ fn strip_ai_elements(xml: &str, part: &str, report: &mut Vec<ReportEntry>) -> St
             result.push_str(&xml[last..m.start()]);
             last = m.end();
             report.push(ReportEntry {
-                part: part.into(),
+                schema_version: 1,
+part: part.into(),
                 key: open_name.to_string(),
                 old: cap[3].to_string(),
                 new: "".into(),
@@ -259,7 +264,8 @@ fn prune_content_types(
             let part_name = normalize_content_type_part_name(&cap[1]);
             if removed_parts.contains(&part_name) {
                 report.push(ReportEntry {
-                    part: "[Content_Types].xml".into(),
+                    schema_version: 1,
+part: "[Content_Types].xml".into(),
                     key: "Override".into(),
                     old: cap[1].to_string(),
                     new: "".into(),
@@ -285,7 +291,8 @@ fn prune_content_types(
             let ext = cap[1].to_lowercase();
             if !used_extensions.contains(&ext) {
                 report.push(ReportEntry {
-                    part: "[Content_Types].xml".into(),
+                    schema_version: 1,
+part: "[Content_Types].xml".into(),
                     key: "Default".into(),
                     old: cap[1].to_string(),
                     new: "".into(),
@@ -324,7 +331,8 @@ pub fn scrub_bytes(
                 if let Some(marker) = ai_marker_in(&xml) {
                     if policy == Policy::Deep || policy == Policy::Safe {
                         report.push(ReportEntry {
-                            part: name,
+                            schema_version: 1,
+part: name,
                             key: "(part)".into(),
                             old: "customXml part".into(),
                             new: "".into(),
@@ -350,7 +358,8 @@ pub fn scrub_bytes(
                 let person = &*PERSON_RE;
                 if policy == Policy::Deep && person.is_match(&x) {
                     report.push(ReportEntry {
-                        part: name.clone(),
+                        schema_version: 1,
+part: name.clone(),
                         key: "w:person".into(),
                         old: "person entries".into(),
                         new: "".into(),

@@ -265,6 +265,11 @@ fn contract(h: &dyn FormatHandler, c: &Contract) {
     );
     assert!(ai_gone(&safe_report, c), "{} ai provenance must go", c.name);
     assert!(
+        safe_report.iter().all(|r| r.schema_version == 1),
+        "{} report entries must carry schema_version 1",
+        c.name
+    );
+    assert!(
         !safe_report.iter().any(|r| r.key == c.title),
         "{} structural must not be touched",
         c.name

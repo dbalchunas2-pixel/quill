@@ -348,7 +348,8 @@ impl FormatHandler for PdfHandler {
                                 );
                             }
                             report.push(ReportEntry {
-                                part: "Info dictionary".into(),
+                                schema_version: 1,
+part: "Info dictionary".into(),
                                 key,
                                 old,
                                 new: new_val,
@@ -374,7 +375,8 @@ impl FormatHandler for PdfHandler {
                 None => "xmp packet".to_string(),
             };
             report.push(ReportEntry {
-                part: "Metadata (XMP)".into(),
+                schema_version: 1,
+part: "Metadata (XMP)".into(),
                 key: "(part)".into(),
                 old: label,
                 new: String::new(),

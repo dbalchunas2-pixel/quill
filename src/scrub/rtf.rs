@@ -283,7 +283,8 @@ impl FormatHandler for RtfHandler {
                 .trim()
                 .to_string();
             report.push(ReportEntry {
-                part: "(rtf)".into(),
+                schema_version: 1,
+part: "(rtf)".into(),
                 key: e.name.clone(),
                 old: e.value.clone(),
                 new: new_val,

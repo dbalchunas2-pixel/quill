@@ -117,7 +117,8 @@ fn rewrite_meta(
         } else if ai_marker_in(&hay).is_some() && policy != Policy::Custom {
             let marker = ai_marker_in(&hay).unwrap();
             report.push(ReportEntry {
-                part: part.into(),
+                schema_version: 1,
+part: part.into(),
                 key: local.clone(),
                 old,
                 new: "".into(),
@@ -138,7 +139,8 @@ fn rewrite_meta(
         match act {
             Act::Keep => result.push_str(m.as_str()),
             Act::Remove => report.push(ReportEntry {
-                part: part.into(),
+                schema_version: 1,
+part: part.into(),
                 key: local,
                 old,
                 new: "".into(),
@@ -147,7 +149,8 @@ fn rewrite_meta(
             Act::ReplaceVal(v) => {
                 result.push_str(&format!("<{open_name}{attrs}>{v}</{close_name}>"));
                 report.push(ReportEntry {
-                    part: part.into(),
+                    schema_version: 1,
+part: part.into(),
                     key: local,
                     old,
                     new: v.clone(),
@@ -300,7 +303,8 @@ impl FormatHandler for OdtHandler {
             // under every policy.
             if lower.starts_with("thumbnails/") {
                 report.push(ReportEntry {
-                    part: name,
+                    schema_version: 1,
+part: name,
                     key: "(part)".into(),
                     old: "preview image".into(),
                     new: "".into(),
@@ -312,7 +316,8 @@ impl FormatHandler for OdtHandler {
             // document statistics: purely behavioral, removed on deep.
             if lower == "settings.xml" && policy == Policy::Deep {
                 report.push(ReportEntry {
-                    part: name,
+                    schema_version: 1,
+part: name,
                     key: "(part)".into(),
                     old: "behavioral settings".into(),
                     new: "".into(),

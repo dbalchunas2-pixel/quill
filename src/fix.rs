@@ -137,7 +137,8 @@ pub fn plan_fixes(extracted: &ExtractedText, chosen: &[CheckSuggestion]) -> FixP
 
         let part = clipped[0].piece.part.clone();
         entries.push(ReportEntry {
-            part,
+            schema_version: 1,
+part,
             key: s.rule_id.clone(),
             old: s.text.clone(),
             new: entry_new,

@@ -168,3 +168,15 @@ fn custom_policy_controls_keys() {
     // unused risk classification still reachable for tests
     let _ = Risk::Structural;
 }
+
+#[test]
+fn report_json_carries_schema_version_1() {
+    let (_out, report) = scrub_bytes(fixture(), Policy::Safe, None).unwrap();
+    assert!(!report.is_empty(), "report must not be empty");
+    let json = serde_json::to_string_pretty(&report).unwrap();
+    assert!(
+        json.contains("\"schema_version\": 1"),
+        "every entry must carry schema_version 1: {json}"
+    );
+    assert!(report.iter().all(|r| r.schema_version == 1));
+}
