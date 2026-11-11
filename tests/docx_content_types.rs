@@ -56,3 +56,46 @@ fn scrub_removes_stale_content_type_override_for_removed_part() {
         "unrelated overrides should remain: {content_types}"
     );
 }
+
+#[test]
+fn scrubbed_docx_zip_round_trip_has_valid_xml_and_override_targets() {
+    use quick_xml::{events::Event, Reader};
+    use std::io::{Cursor, Read, Write};
+    use zip::write::SimpleFileOptions;
+
+    let (parts, _) =
+        scrub_bytes(fixture_with_content_types_override(), Policy::Safe, None).unwrap();
+    let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for (name, bytes) in &parts {
+        writer
+            .start_file(name, SimpleFileOptions::default())
+            .unwrap();
+        writer.write_all(bytes).unwrap();
+    }
+    let mut archive = zip::ZipArchive::new(writer.finish().unwrap()).unwrap();
+    let names: std::collections::HashSet<String> =
+        archive.file_names().map(str::to_string).collect();
+    for i in 0..archive.len() {
+        let mut part = archive.by_index(i).unwrap();
+        let is_content_types = part.name() == "[Content_Types].xml";
+        let mut xml = String::new();
+        part.read_to_string(&mut xml).unwrap();
+        let mut reader = Reader::from_str(&xml);
+        loop {
+            match reader.read_event().expect("scrubbed XML must parse") {
+                Event::Eof => break,
+                Event::Start(e) | Event::Empty(e) if is_content_types => {
+                    if e.local_name().as_ref() == "Override" {
+                        let target = e
+                            .attributes()
+                            .map(Result::unwrap)
+                            .find(|a| a.key.as_ref() == "PartName")
+                            .unwrap();
+                        assert!(names.contains(target.value.trim_start_matches('/')));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+}

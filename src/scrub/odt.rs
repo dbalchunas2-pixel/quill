@@ -12,6 +12,7 @@ use super::format::{CustomMap, FormatHandler};
 use super::inventory::PartRow;
 use super::keys::{classify_key, KeyRow, Risk};
 use super::scrub::{CustomAction, Policy, ReportEntry};
+use super::xmlwalk;
 
 pub struct OdtHandler;
 
@@ -68,12 +69,6 @@ fn normalized_value(key: &str) -> &'static str {
     }
 }
 
-enum Act {
-    Keep,
-    Remove,
-    ReplaceVal(String),
-}
-
 /// Rewrite flat `<tag>value</tag>` pairs inside meta.xml according to the
 /// policy, with custom key overrides and AI-marker element removal.
 fn rewrite_meta(
@@ -83,118 +78,116 @@ fn rewrite_meta(
     part: &str,
     report: &mut Vec<ReportEntry>,
 ) -> String {
-    let pair =
-        regex::Regex::new(r"<([A-Za-z_][\w.:-]*)(\s[^>]*)?>([^<]*)</\s*([A-Za-z_][\w.:-]*)>")
-            .unwrap();
-    let mut result = String::with_capacity(xml.len());
-    let mut last = 0;
-    for cap in pair.captures_iter(xml) {
-        let m = cap.get(0).unwrap();
-        let open_name = &cap[1];
-        let close_name = &cap[4];
-        if open_name.rsplit(':').next() != close_name.rsplit(':').next() {
-            continue;
-        }
-        let attrs = cap.get(2).map(|a| a.as_str()).unwrap_or("").to_string();
-        let local = open_name.rsplit(':').next().unwrap().to_string();
-        let old = cap[3].to_string();
-        // AI markers in the element name or its attributes remove the whole
-        // element under every policy.
-        let hay = format!("{open_name} {attrs}");
+    xmlwalk::rewrite_leaf_elements(xml, |full, local, attrs_raw, old| {
         let custom_hit: Option<&CustomAction> = custom.and_then(|c| {
             c.iter()
-                .find(|(k, _)| k.eq_ignore_ascii_case(&local))
+                .find(|(k, _)| k.eq_ignore_ascii_case(local))
                 .map(|(_, v)| v)
         });
-        let act: Act = if let Some(ca) = custom_hit {
-            // An explicit per-key override always wins, even over AI-marker
-            // removal (consistent with the docx/pdf/rtf handlers).
+        if let Some(ca) = custom_hit {
             match ca {
-                CustomAction::Word(w) if w.eq_ignore_ascii_case("keep") => Act::Keep,
-                CustomAction::Word(_) => Act::Remove,
-                CustomAction::Replace { replace } => Act::ReplaceVal(replace.clone()),
+                CustomAction::Word(w) if w.eq_ignore_ascii_case("keep") => {
+                    xmlwalk::LeafDecision::Keep
+                }
+                CustomAction::Word(_) => {
+                    report.push(ReportEntry {
+                        schema_version: 1,
+                        part: part.into(),
+                        key: local.to_string(),
+                        old: old.to_string(),
+                        new: "".into(),
+                        action: "removed".into(),
+                    });
+                    xmlwalk::LeafDecision::Remove
+                }
+                CustomAction::Replace { replace } => {
+                    report.push(ReportEntry {
+                        schema_version: 1,
+                        part: part.into(),
+                        key: local.to_string(),
+                        old: old.to_string(),
+                        new: replace.clone(),
+                        action: "replaced".into(),
+                    });
+                    xmlwalk::LeafDecision::ReplaceValue(replace.clone())
+                }
             }
-        } else if ai_marker_in(&hay).is_some() && policy != Policy::Custom {
-            let marker = ai_marker_in(&hay).unwrap();
-            report.push(ReportEntry {
-                schema_version: 1,
-part: part.into(),
-                key: local.clone(),
-                old,
-                new: "".into(),
-                action: format!("removed (AI: {marker})"),
-            });
-            result.push_str(&xml[last..m.start()]);
-            last = m.end();
-            continue;
         } else {
-            match decide(odt_classify(&local), policy) {
-                "keep" => Act::Keep,
-                "placeholder" => Act::ReplaceVal("[REDACTED]".to_string()),
-                "normalize" => Act::ReplaceVal(normalized_value(&local).to_string()),
-                _ => Act::Remove,
-            }
-        };
-        result.push_str(&xml[last..m.start()]);
-        match act {
-            Act::Keep => result.push_str(m.as_str()),
-            Act::Remove => report.push(ReportEntry {
-                schema_version: 1,
-part: part.into(),
-                key: local,
-                old,
-                new: "".into(),
-                action: "removed".into(),
-            }),
-            Act::ReplaceVal(v) => {
-                result.push_str(&format!("<{open_name}{attrs}>{v}</{close_name}>"));
+            let hay = format!("{full} {attrs_raw}");
+            if let Some(marker) = ai_marker_in(&hay).filter(|_| policy != Policy::Custom) {
                 report.push(ReportEntry {
                     schema_version: 1,
-part: part.into(),
-                    key: local,
-                    old,
-                    new: v.clone(),
-                    action: "replaced".into(),
+                    part: part.into(),
+                    key: local.to_string(),
+                    old: old.to_string(),
+                    new: "".into(),
+                    action: format!("removed (AI: {marker})"),
                 });
+                xmlwalk::LeafDecision::Remove
+            } else {
+                match decide(odt_classify(local), policy) {
+                    "keep" => xmlwalk::LeafDecision::Keep,
+                    "placeholder" => {
+                        report.push(ReportEntry {
+                            schema_version: 1,
+                            part: part.into(),
+                            key: local.to_string(),
+                            old: old.to_string(),
+                            new: "[REDACTED]".into(),
+                            action: "replaced".into(),
+                        });
+                        xmlwalk::LeafDecision::ReplaceValue("[REDACTED]".to_string())
+                    }
+                    "normalize" => {
+                        let v = normalized_value(local).to_string();
+                        report.push(ReportEntry {
+                            schema_version: 1,
+                            part: part.into(),
+                            key: local.to_string(),
+                            old: old.to_string(),
+                            new: v.clone(),
+                            action: "replaced".into(),
+                        });
+                        xmlwalk::LeafDecision::ReplaceValue(v)
+                    }
+                    _ => {
+                        report.push(ReportEntry {
+                            schema_version: 1,
+                            part: part.into(),
+                            key: local.to_string(),
+                            old: old.to_string(),
+                            new: "".into(),
+                            action: "removed".into(),
+                        });
+                        xmlwalk::LeafDecision::Remove
+                    }
+                }
             }
         }
-        last = m.end();
-    }
-    result.push_str(&xml[last..]);
-    result
+    })
 }
 
 /// Scan meta.xml: flat pairs, with AI markers detected in element names or
 /// attributes (e.g. <meta:user-defined meta:name="CopilotSession">).
 fn scan_meta(part: &str, xml: &str, out: &mut Vec<KeyRow>) {
-    let pair =
-        regex::Regex::new(r"<([A-Za-z_][\w.:-]*)(\s[^>]*)?>([^<]*)</\s*([A-Za-z_][\w.:-]*)>")
-            .unwrap();
-    for cap in pair.captures_iter(xml) {
-        let open = &cap[1];
-        let close = &cap[4];
-        if open.rsplit(':').next() != close.rsplit(':').next() {
-            continue;
+    xmlwalk::rewrite_leaf_elements(xml, |full, local, attrs_raw, text| {
+        let value = text.trim().to_string();
+        if !value.is_empty() {
+            let hay = format!("{full} {attrs_raw} {value}");
+            let risk = if ai_marker_in(&hay).is_some() {
+                Risk::AiProvenance
+            } else {
+                odt_classify(local)
+            };
+            out.push(KeyRow {
+                part: part.into(),
+                key: local.to_string(),
+                value,
+                risk,
+            });
         }
-        let attrs = cap.get(2).map(|a| a.as_str()).unwrap_or("");
-        let local = open.rsplit(':').next().unwrap().to_string();
-        let value = cap[3].trim().to_string();
-        if value.is_empty() {
-            continue;
-        }
-        let hay = format!("{open} {attrs} {value}");
-        let risk = if ai_marker_in(&hay).is_some() {
-            Risk::AiProvenance
-        } else {
-            odt_classify(&local)
-        };
-        out.push(KeyRow {
-            part: part.into(),
-            key: local,
-            value,
-            risk,
-        });
-    }
+        xmlwalk::LeafDecision::Keep
+    });
 }
 
 fn classify_part(name: &str) -> String {
@@ -304,7 +297,7 @@ impl FormatHandler for OdtHandler {
             if lower.starts_with("thumbnails/") {
                 report.push(ReportEntry {
                     schema_version: 1,
-part: name,
+                    part: name,
                     key: "(part)".into(),
                     old: "preview image".into(),
                     new: "".into(),
@@ -317,7 +310,7 @@ part: name,
             if lower == "settings.xml" && policy == Policy::Deep {
                 report.push(ReportEntry {
                     schema_version: 1,
-part: name,
+                    part: name,
                     key: "(part)".into(),
                     old: "behavioral settings".into(),
                     new: "".into(),

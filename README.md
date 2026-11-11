@@ -1,5 +1,7 @@
 # Quill
 
+Version 0.3.0.
+
 Free, open-source document metadata scrubber. Key-by-key: see exactly what metadata a document carries, then scrub it with a full audit report — original always untouched.
 
 **Four formats, one contract:** DOCX, ODT, RTF, PDF — same risk taxonomy, same policy semantics, same report structure, verified by a cross-format parity test suite.

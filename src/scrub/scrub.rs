@@ -8,10 +8,7 @@ use std::io::{Read, Write};
 use zip::write::SimpleFileOptions;
 
 use super::keys::{classify_key, Risk};
-
-static PERSON_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-    regex::Regex::new(r#"(?s)\s*<w:person\s+w:author="[^"]*">.*?</w:person>"#).unwrap()
-});
+use super::xmlwalk;
 
 #[derive(Debug, Clone, serde::Deserialize)]
 #[serde(untagged)]
@@ -77,28 +74,15 @@ fn rewrite_flat_elements(
     part: &str,
     report: &mut Vec<ReportEntry>,
 ) -> String {
-    let pair =
-        regex::Regex::new(r"<([A-Za-z_][\w.:-]*)(\s[^>]*)?>([^<]*)</\s*([A-Za-z_][\w.:-]*)>")
-            .unwrap();
-    let mut result = String::with_capacity(xml.len());
-    let mut last = 0;
-    for cap in pair.captures_iter(xml) {
-        let m = cap.get(0).unwrap();
-        let open_name = &cap[1];
-        let close_name = &cap[4];
-        if open_name.rsplit(':').next() != close_name.rsplit(':').next() {
-            continue;
-        }
-        let local = open_name.rsplit(':').next().unwrap().to_string();
-        let old = cap[3].to_string();
-        let risk = if ai_marker_in(&old).is_some() {
+    xmlwalk::rewrite_leaf_elements(xml, |_full, local, _attrs_raw, old| {
+        let risk = if ai_marker_in(old).is_some() {
             Risk::AiProvenance
         } else {
-            classify_key(&local)
+            classify_key(local)
         };
         let custom_hit: Option<&CustomAction> = custom.and_then(|c| {
             c.iter()
-                .find(|(k, _)| k.eq_ignore_ascii_case(&local))
+                .find(|(k, _)| k.eq_ignore_ascii_case(local))
                 .map(|(_, v)| v)
         });
         let act: Act = if let Some(ca) = custom_hit {
@@ -111,37 +95,36 @@ fn rewrite_flat_elements(
             match decide(risk, policy) {
                 "keep" => Act::Keep,
                 "placeholder" => Act::ReplaceVal("[REDACTED]".to_string()),
-                "normalize" => Act::ReplaceVal(normalized_value(&local).to_string()),
+                "normalize" => Act::ReplaceVal(normalized_value(local).to_string()),
                 _ => Act::Remove,
             }
         };
-        let attrs = cap.get(2).map(|a| a.as_str()).unwrap_or("").to_string();
-        result.push_str(&xml[last..m.start()]);
-        let action = match act {
-            Act::Keep => {
-                result.push_str(m.as_str());
-                None
+        match act {
+            Act::Keep => xmlwalk::LeafDecision::Keep,
+            Act::Remove => {
+                report.push(ReportEntry {
+                    schema_version: 1,
+                    part: part.into(),
+                    key: local.to_string(),
+                    old: old.to_string(),
+                    new: "".into(),
+                    action: "removed".into(),
+                });
+                xmlwalk::LeafDecision::Remove
             }
-            Act::Remove => Some(("removed".to_string(), String::new())),
             Act::ReplaceVal(v) => {
-                result.push_str(&format!("<{open_name}{attrs}>{v}</{close_name}>"));
-                Some(("replaced".to_string(), v))
+                report.push(ReportEntry {
+                    schema_version: 1,
+                    part: part.into(),
+                    key: local.to_string(),
+                    old: old.to_string(),
+                    new: v.clone(),
+                    action: "replaced".into(),
+                });
+                xmlwalk::LeafDecision::ReplaceValue(v)
             }
-        };
-        last = m.end();
-        if let Some((a, new_v)) = action {
-            report.push(ReportEntry {
-                schema_version: 1,
-part: part.into(),
-                key: local,
-                old,
-                new: new_v,
-                action: a,
-            });
         }
-    }
-    result.push_str(&xml[last..]);
-    result
+    })
 }
 
 fn normalized_value(local: &str) -> &str {
@@ -152,72 +135,53 @@ fn normalized_value(local: &str) -> &str {
 }
 
 fn strip_behavioral_attrs(xml: &str, part: &str, report: &mut Vec<ReportEntry>) -> String {
-    let attr = regex::Regex::new(r#"\s+w:rsid\w*="[^"]*""#).unwrap();
-    if attr.is_match(xml) {
-        let count = attr.find_iter(xml).count();
+    let (out, count) = xmlwalk::strip_attrs_matching(xml, |name| name.starts_with("w:rsid"));
+    if count > 0 {
         report.push(ReportEntry {
             schema_version: 1,
-part: part.into(),
+            part: part.into(),
             key: "w:rsid*".into(),
             old: format!("{count} attributes"),
             new: "".into(),
             action: "removed".into(),
         });
-        attr.replace_all(xml, "").into_owned()
-    } else {
-        xml.to_string()
     }
+    out
 }
 
 fn strip_rsids_block(xml: &str, part: &str, report: &mut Vec<ReportEntry>) -> String {
-    let block = regex::Regex::new(r#"(?s)\s*<w:rsids>.*?</w:rsids>"#).unwrap();
-    if block.is_match(xml) {
+    let (out, count) = xmlwalk::remove_elements(xml, |full, _local, _attrs| full == "w:rsids");
+    if count > 0 {
         report.push(ReportEntry {
             schema_version: 1,
-part: part.into(),
+            part: part.into(),
             key: "w:rsids".into(),
             old: "rsid block".into(),
             new: "".into(),
             action: "removed".into(),
         });
-        block.replace_all(xml, "").into_owned()
-    } else {
-        xml.to_string()
     }
+    out
 }
 
 fn strip_ai_elements(xml: &str, part: &str, report: &mut Vec<ReportEntry>) -> String {
-    let pair =
-        regex::Regex::new(r"<([A-Za-z_][\w.:-]*)(\s[^>]*)?>([^<]*)</\s*([A-Za-z_][\w.:-]*)>")
-            .unwrap();
-    let mut result = String::with_capacity(xml.len());
-    let mut last = 0;
-    for cap in pair.captures_iter(xml) {
-        let m = cap.get(0).unwrap();
-        let open_name = &cap[1];
-        let close_name = &cap[4];
-        if open_name.rsplit(':').next() != close_name.rsplit(':').next() {
-            continue;
+    xmlwalk::rewrite_leaf_elements(xml, |full, _local, attrs_raw, old| {
+        let hay = format!("{full} {attrs_raw}");
+        match ai_marker_in(&hay) {
+            Some(marker) => {
+                report.push(ReportEntry {
+                    schema_version: 1,
+                    part: part.into(),
+                    key: full.to_string(),
+                    old: old.to_string(),
+                    new: "".into(),
+                    action: format!("removed (AI: {marker})"),
+                });
+                xmlwalk::LeafDecision::Remove
+            }
+            None => xmlwalk::LeafDecision::Keep,
         }
-        let hay = format!(
-            "{open_name} {}",
-            cap.get(2).map(|a| a.as_str()).unwrap_or("")
-        );
-        if let Some(marker) = ai_marker_in(&hay) {
-            result.push_str(&xml[last..m.start()]);
-            last = m.end();
-            report.push(ReportEntry {
-                schema_version: 1,
-part: part.into(),
-                key: open_name.to_string(),
-                old: cap[3].to_string(),
-                new: "".into(),
-                action: format!("removed (AI: {marker})"),
-            });
-        }
-    }
-    result.push_str(&xml[last..]);
-    result
+    })
 }
 
 fn is_xml_part(name: &str) -> bool {
@@ -239,11 +203,6 @@ fn prune_content_types(
     remaining_parts: &[String],
     report: &mut Vec<ReportEntry>,
 ) -> String {
-    let override_tag_re = regex::Regex::new(r#"<(?:\w+:)?Override\b[^>]*?/?>"#).unwrap();
-    let default_tag_re = regex::Regex::new(r#"<(?:\w+:)?Default\b[^>]*?/?>"#).unwrap();
-    let part_name_re = regex::Regex::new(r#"\bPartName\s*=\s*"([^"]+)""#).unwrap();
-    let extension_re = regex::Regex::new(r#"\bExtension\s*=\s*"([^"]+)""#).unwrap();
-
     let mut used_extensions: HashSet<String> = HashSet::new();
     for part in remaining_parts {
         if part.eq_ignore_ascii_case("[content_types].xml") {
@@ -254,60 +213,44 @@ fn prune_content_types(
         }
     }
 
-    let mut out = String::with_capacity(xml.len());
-    let mut cursor = 0;
-    for m in override_tag_re.find_iter(xml) {
-        out.push_str(&xml[cursor..m.start()]);
-        let tag = m.as_str();
-        let mut keep = true;
-        if let Some(cap) = part_name_re.captures(tag) {
-            let part_name = normalize_content_type_part_name(&cap[1]);
-            if removed_parts.contains(&part_name) {
-                report.push(ReportEntry {
-                    schema_version: 1,
-part: "[Content_Types].xml".into(),
-                    key: "Override".into(),
-                    old: cap[1].to_string(),
-                    new: "".into(),
-                    action: "removed".into(),
-                });
-                keep = false;
+    xmlwalk::remove_elements(xml, |_full, local, attrs_raw| match local {
+        "Override" => {
+            if let Some(value) = xmlwalk::attribute_value(attrs_raw, "PartName") {
+                let part_name = normalize_content_type_part_name(&value);
+                if removed_parts.contains(&part_name) {
+                    report.push(ReportEntry {
+                        schema_version: 1,
+                        part: "[Content_Types].xml".into(),
+                        key: "Override".into(),
+                        old: value,
+                        new: "".into(),
+                        action: "removed".into(),
+                    });
+                    return true;
+                }
             }
+            false
         }
-        if keep {
-            out.push_str(tag);
-        }
-        cursor = m.end();
-    }
-    out.push_str(&xml[cursor..]);
-
-    let mut final_xml = String::with_capacity(out.len());
-    cursor = 0;
-    for m in default_tag_re.find_iter(&out) {
-        final_xml.push_str(&out[cursor..m.start()]);
-        let tag = m.as_str();
-        let mut keep = true;
-        if let Some(cap) = extension_re.captures(tag) {
-            let ext = cap[1].to_lowercase();
-            if !used_extensions.contains(&ext) {
-                report.push(ReportEntry {
-                    schema_version: 1,
-part: "[Content_Types].xml".into(),
-                    key: "Default".into(),
-                    old: cap[1].to_string(),
-                    new: "".into(),
-                    action: "removed".into(),
-                });
-                keep = false;
+        "Default" => {
+            if let Some(value) = xmlwalk::attribute_value(attrs_raw, "Extension") {
+                let ext = value.to_lowercase();
+                if !used_extensions.contains(&ext) {
+                    report.push(ReportEntry {
+                        schema_version: 1,
+                        part: "[Content_Types].xml".into(),
+                        key: "Default".into(),
+                        old: value,
+                        new: "".into(),
+                        action: "removed".into(),
+                    });
+                    return true;
+                }
             }
+            false
         }
-        if keep {
-            final_xml.push_str(tag);
-        }
-        cursor = m.end();
-    }
-    final_xml.push_str(&out[cursor..]);
-    final_xml
+        _ => false,
+    })
+    .0
 }
 
 #[allow(clippy::type_complexity)]
@@ -332,7 +275,7 @@ pub fn scrub_bytes(
                     if policy == Policy::Deep || policy == Policy::Safe {
                         report.push(ReportEntry {
                             schema_version: 1,
-part: name,
+                            part: name,
                             key: "(part)".into(),
                             old: "customXml part".into(),
                             new: "".into(),
@@ -355,17 +298,21 @@ part: name,
             }
             if is_people {
                 x = rewrite_flat_elements(&x, policy, custom.as_ref(), &name, &mut report);
-                let person = &*PERSON_RE;
-                if policy == Policy::Deep && person.is_match(&x) {
-                    report.push(ReportEntry {
-                        schema_version: 1,
-part: name.clone(),
-                        key: "w:person".into(),
-                        old: "person entries".into(),
-                        new: "".into(),
-                        action: "removed".into(),
+                if policy == Policy::Deep {
+                    let (y, count) = xmlwalk::remove_elements(&x, |full, _local, attrs| {
+                        full == "w:person" && xmlwalk::attribute_value(attrs, "w:author").is_some()
                     });
-                    x = person.replace_all(&x, "").into_owned();
+                    if count > 0 {
+                        report.push(ReportEntry {
+                            schema_version: 1,
+                            part: name.clone(),
+                            key: "w:person".into(),
+                            old: "person entries".into(),
+                            new: "".into(),
+                            action: "removed".into(),
+                        });
+                    }
+                    x = y;
                 }
             }
             if is_document {

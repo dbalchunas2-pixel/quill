@@ -13,7 +13,13 @@ Hello jestermaxxing world.
 ";
 
 fn fixture() -> std::path::PathBuf {
-    let p = std::env::temp_dir().join("quill-rtf-fixture.rtf");
+    // Each test writes its own fixture: parallel writes to one file can
+    // truncate it while another test inventories it.
+    let p = std::env::temp_dir().join(format!(
+        "quill-rtf-fixture-{}-{}.rtf",
+        std::process::id(),
+        std::thread::current().name().unwrap_or("test")
+    ));
     std::fs::write(&p, RTF).unwrap();
     p
 }

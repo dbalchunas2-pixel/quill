@@ -10,6 +10,7 @@ pub mod pdf;
 pub mod rtf;
 #[allow(clippy::module_inception)]
 pub mod scrub;
+pub(crate) mod xmlwalk;
 
 /// Dispatch a path to the FormatHandler for its extension.
 pub fn handler_for(path: &str) -> anyhow::Result<Box<dyn format::FormatHandler>> {
