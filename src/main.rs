@@ -5,6 +5,7 @@
 
 use clap::{Parser, Subcommand};
 use quill::scrub::scrub::Policy;
+use sha2::{Digest, Sha256};
 
 #[derive(Parser)]
 #[command(
@@ -66,6 +67,39 @@ enum Cmd {
 
     /// Explain what a rule id means in plain English
     Explain { rule_id: String },
+    /// Build or score a Voice Lock profile (personal style stylometry)
+    Voice {
+        #[command(subcommand)]
+        action: VoiceAction,
+    },
+    /// Rewrite a document (or stdin text) in your voice via a local LLM
+    Rewrite {
+        /// Text document (.txt/.md) to rewrite; omit and pass --stdin
+        doc: Option<String>,
+        /// Voice profile JSON built by `quill voice build`
+        #[arg(long)]
+        profile: String,
+        #[arg(long, default_value = "http://localhost:11434")]
+        endpoint: String,
+        #[arg(long, default_value = "llama3.1:8b")]
+        model: String,
+        #[arg(long, default_value_t = 3)]
+        candidates: u32,
+        /// Minimum Voice Lock score to accept a candidate
+        #[arg(long, default_value_t = 70)]
+        threshold: u8,
+        #[arg(long, default_value_t = 0.7)]
+        temperature: f64,
+        /// Write the rewritten document here (default: <stem>.rewritten.<ext>)
+        #[arg(long)]
+        output: Option<String>,
+        /// Rewrite text piped on stdin instead of a file
+        #[arg(long)]
+        stdin: bool,
+        /// Emit the outcome as JSON
+        #[arg(long)]
+        json: bool,
+    },
     /// Watch a directory and scrub every new or changed document
     Watch {
         /// Directory to watch
@@ -114,6 +148,60 @@ enum PackAction {
     Enable { name: String },
     /// Disable a pack without uninstalling it
     Disable { name: String },
+}
+
+#[derive(clap::Subcommand)]
+enum VoiceAction {
+    /// Build a voice profile from one or more sample text files
+    Build {
+        samples: Vec<String>,
+        /// Write the profile JSON here
+        #[arg(short, long, default_value = "voice-profile.json")]
+        out: String,
+        /// Name stored inside the profile
+        #[arg(long, default_value = "david")]
+        name: String,
+    },
+    /// Score text (file, or stdin when omitted) against a profile
+    Score {
+        profile: String,
+        doc: Option<String>,
+        /// Emit the score as JSON
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+fn load_profile(path: &str) -> anyhow::Result<quill::voice_lock::Profile> {
+    let raw = std::fs::read_to_string(path)?;
+    Ok(serde_json::from_str(&raw)?)
+}
+
+fn ledger_path() -> String {
+    std::env::var("QUILL_LEDGER").unwrap_or_else(|_| {
+        let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
+        format!("{home}/.config/quill/ledger.jsonl")
+    })
+}
+
+fn append_ledger(
+    action: &str,
+    doc_name: &str,
+    doc_hash: &str,
+    policy: &str,
+    detail: &str,
+) -> anyhow::Result<quill::ledger::LedgerEntry> {
+    let path = ledger_path();
+    if let Some(parent) = std::path::Path::new(&path).parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    Ok(quill::ledger::Ledger::open(&path)?.append(action, doc_name, doc_hash, policy, detail)?)
+}
+
+fn doc_sha256(bytes: &[u8]) -> String {
+    let mut h = Sha256::new();
+    h.update(bytes);
+    format!("{:x}", h.finalize())
 }
 
 fn parse_policy(s: &str) -> anyhow::Result<Policy> {
@@ -254,6 +342,140 @@ fn main() -> anyhow::Result<()> {
                 None => anyhow::bail!(
                     "unknown rule id {rule_id} (see harper rule names in check output)"
                 ),
+            }
+        }
+        Cmd::Voice { action } => match action {
+            VoiceAction::Build { samples, out, name } => {
+                let mut texts = Vec::new();
+                for s in &samples {
+                    texts.push(std::fs::read_to_string(s)?);
+                }
+                let refs: Vec<&str> = texts.iter().map(|s| s.as_str()).collect();
+                let profile = quill::voice_lock::Profile::build(&name, &refs);
+                std::fs::write(&out, serde_json::to_string_pretty(&profile)?)?;
+                println!("built profile \"{name}\" from {} sample(s) -> {out}", samples.len());
+            }
+            VoiceAction::Score { profile, doc, json } => {
+                let p = load_profile(&profile)?;
+                let text = match doc.as_deref() {
+                    Some(d) => std::fs::read_to_string(d)?,
+                    None => {
+                        use std::io::Read;
+                        let mut t = String::new();
+                        std::io::stdin().read_to_string(&mut t)?;
+                        t
+                    }
+                };
+                let s = quill::voice_lock::score(&text, &p);
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&s)?);
+                } else {
+                    println!("score: {}/100", s.score);
+                    if !s.stock_hits.is_empty() {
+                        println!("stock phrases: {}", s.stock_hits.join(", "));
+                    }
+                    for (name, excess) in &s.outliers {
+                        println!("outlier: {name} ({excess:.2})");
+                    }
+                }
+            }
+        },
+        Cmd::Rewrite {
+            doc,
+            profile,
+            endpoint,
+            model,
+            candidates,
+            threshold,
+            temperature,
+            output,
+            stdin,
+            json,
+        } => {
+            let p = load_profile(&profile)?;
+            let (doc_name, text) = if stdin {
+                use std::io::Read;
+                let mut t = String::new();
+                std::io::stdin().read_to_string(&mut t)?;
+                ("<stdin>".to_string(), t)
+            } else {
+                let d = match doc.clone() {
+                    Some(d) => d,
+                    None => anyhow::bail!("provide a document path or --stdin"),
+                };
+                (d.clone(), std::fs::read_to_string(&d)?)
+            };
+            let cfg = quill::rewrite::RewriteConfig {
+                endpoint,
+                model,
+                candidates,
+                voice_threshold: threshold,
+                temperature,
+            };
+            let outcome = quill::rewrite::rewrite(&text, &p, &cfg, &quill::rewrite::OllamaClient)
+                .map_err(|e| anyhow::anyhow!("{e}"))?;
+            let entry = append_ledger(
+                "rewrite",
+                &doc_name,
+                &doc_sha256(text.as_bytes()),
+                &cfg.model,
+                &format!(
+                    "kept_original={} voice_score={}",
+                    outcome.kept_original, outcome.voice_score
+                ),
+            )?;
+            if stdin {
+                if json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&serde_json::json!({
+                            "doc": doc_name,
+                            "kept_original": outcome.kept_original,
+                            "voice_score": outcome.voice_score,
+                            "candidates": outcome.candidate_scores,
+                            "ledger_seq": entry.seq,
+                            "text": outcome.text,
+                        }))?
+                );
+                } else {
+                    print!("{}", outcome.text);
+                    eprintln!(
+                        "--- kept_original={} voice_score={} ledger_seq={}",
+                        outcome.kept_original, outcome.voice_score, entry.seq
+                    );
+                }
+            } else {
+                let path = std::path::Path::new(&doc_name);
+                let out_path = output.clone().unwrap_or_else(|| {
+                    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("doc");
+                    let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("txt");
+                    path.with_file_name(format!("{stem}.rewritten.{ext}"))
+                        .to_string_lossy()
+                        .to_string()
+                });
+                std::fs::write(&out_path, &outcome.text)?;
+                if json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&serde_json::json!({
+                            "doc": doc_name,
+                            "output": out_path,
+                            "kept_original": outcome.kept_original,
+                            "voice_score": outcome.voice_score,
+                            "candidates": outcome.candidate_scores,
+                            "ledger_seq": entry.seq,
+                        }))?
+                );
+                } else {
+                    if outcome.kept_original {
+                        println!("kept original (no candidate cleared the voice threshold)");
+                    } else {
+                        println!("rewrote with best candidate");
+                    }
+                    println!("voice score: {}/100", outcome.voice_score);
+                    println!("output: {out_path}");
+                    println!("ledger: seq {}", entry.seq);
+                }
             }
         }
         Cmd::Watch {
