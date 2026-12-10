@@ -66,9 +66,23 @@ struct RuleToml {
     weir: Option<String>,
 }
 
-/// The packs directory: `QUILL_PACKS_DIR` if set, else the standard
-/// `~/.config/quill/packs`.
+static PACKS_DIR_OVERRIDE: std::sync::RwLock<Option<PathBuf>> =
+    std::sync::RwLock::new(None);
+
+/// Thread-safe override for the packs directory. Tests use this instead of
+/// mutating the process-global environment, which races with concurrent
+/// getenv calls on macOS and made list() miss freshly installed packs.
+#[doc(hidden)]
+pub fn set_packs_dir_override(dir: Option<PathBuf>) {
+    *PACKS_DIR_OVERRIDE.write().unwrap() = dir;
+}
+
+/// The packs directory: the override if set, else `QUILL_PACKS_DIR` if set,
+/// else the standard `~/.config/quill/packs`.
 pub fn packs_dir() -> PathBuf {
+    if let Some(p) = PACKS_DIR_OVERRIDE.read().unwrap().clone() {
+        return p;
+    }
     if let Ok(p) = std::env::var("QUILL_PACKS_DIR") {
         return PathBuf::from(p);
     }
@@ -261,13 +275,13 @@ message = "m"
 pattern = 'x'
 "#;
 
-    /// One serial test: the env-var-backed packs directory is process
-    /// global, so install, weir, and toggle phases must not race.
+    /// Uses the thread-safe packs dir override, never env mutation, so
+    /// this test cannot race with other tests reading the environment.
     #[test]
     fn pack_lifecycle() {
         let packs = std::env::temp_dir().join("quill-pack-lifecycle");
         let _ = std::fs::remove_dir_all(&packs);
-        std::env::set_var("QUILL_PACKS_DIR", &packs);
+        set_packs_dir_override(Some(packs.clone()));
 
         // Regex rule installs and loads.
         let src = std::env::temp_dir().join("quill-pack-src");
@@ -278,10 +292,9 @@ pattern = 'x'
         let loaded = load_enabled().unwrap();
         assert_eq!(loaded.len(), 1);
         assert_eq!(loaded[0].name, "email-not-e-mail");
-        std::env::set_var("QUILL_PACKS_DIR", &packs);
         let _ = std::fs::remove_dir_all(&src);
 
-        // Weir rule parses.
+        // Weir rule parses (packs dir override already set).
         let src = std::env::temp_dir().join("quill-pack-weir");
         std::fs::create_dir_all(&src).unwrap();
         std::fs::write(src.join("rules.toml"), WEIR_TOML).unwrap();
@@ -307,7 +320,7 @@ pattern = 'x'
         set_enabled(&toggle_name, true).unwrap();
         let _ = std::fs::remove_dir_all(&src);
 
-        std::env::remove_var("QUILL_PACKS_DIR");
+        set_packs_dir_override(None);
         let _ = std::fs::remove_dir_all(&packs);
     }
 }

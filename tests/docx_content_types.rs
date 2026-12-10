@@ -84,15 +84,15 @@ fn scrubbed_docx_zip_round_trip_has_valid_xml_and_override_targets() {
         loop {
             match reader.read_event().expect("scrubbed XML must parse") {
                 Event::Eof => break,
-                Event::Start(e) | Event::Empty(e) if is_content_types => {
-                    if e.local_name().as_ref() == "Override" {
-                        let target = e
-                            .attributes()
-                            .map(Result::unwrap)
-                            .find(|a| a.key.as_ref() == "PartName")
-                            .unwrap();
-                        assert!(names.contains(target.value.trim_start_matches('/')));
-                    }
+                Event::Start(e) | Event::Empty(e)
+                    if is_content_types && e.local_name().as_ref() == "Override" =>
+                {
+                    let target = e
+                        .attributes()
+                        .map(Result::unwrap)
+                        .find(|a| a.key.as_ref() == "PartName")
+                        .unwrap();
+                    assert!(names.contains(target.value.trim_start_matches('/')));
                 }
                 _ => {}
             }
