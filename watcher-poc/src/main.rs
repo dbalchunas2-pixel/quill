@@ -38,19 +38,19 @@ mod platform {
         let focused_attr =
             AXAttribute::<CFType>::new(&CFString::from_static_string("AXFocusedUIElement"));
         let focused: CFType = system.attribute(&focused_attr).ok()?;
-        focused.downcast::<AXUIElement>().ok()
+        focused.downcast::<AXUIElement>()
     }
 
     pub fn poll_focused() -> Option<FieldSnapshot> {
         let focused = focused_element()?;
         let ax_role: String = focused
-            .attribute(&AXAttribute::<CFString>::role())
+            .attribute(&AXAttribute::<()>::role())
             .map(|s| s.to_string())
             .unwrap_or_default();
         let text: String = focused
-            .attribute(&AXAttribute::<CFType>::value())
+            .attribute(&AXAttribute::<()>::value())
             .ok()
-            .and_then(|v| v.downcast::<CFString>().ok())
+            .and_then(|v| v.downcast_into::<CFString>())
             .map(|s| s.to_string())
             .unwrap_or_default();
         let mut pid: i32 = 0;
