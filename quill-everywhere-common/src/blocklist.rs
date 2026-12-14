@@ -12,6 +12,10 @@ pub struct Blocklist {
     secure_roles: Vec<String>,
     /// AX roles for terminals / shells, blocked by default.
     pub terminal_roles: Vec<String>,
+    /// AX roles we can read but never write back. Web areas: the DOM owns
+    /// the text, a blunt value-set would clobber rich content, and the
+    /// browser extension is the write path there.
+    pub readonly_roles: Vec<String>,
     /// When true, ONLY blocked_apps... no: only apps in allowed_apps are read.
     pub allowlist_mode: bool,
     pub allowed_apps: Vec<String>,
@@ -37,6 +41,10 @@ impl Default for Blocklist {
             .into_iter()
             .map(String::from)
             .collect(),
+            readonly_roles: vec!["AXWebArea", "AXHTML"]
+                .into_iter()
+                .map(String::from)
+                .collect(),
             allowlist_mode: false,
             allowed_apps: Vec::new(),
         }
@@ -72,6 +80,19 @@ impl Blocklist {
         }
         if self.blocked_apps.iter().any(|a| a == app_id) {
             return Verdict::Deny;
+        }
+        Verdict::Allow
+    }
+
+    /// The WRITE verdict. Stricter than reading: web areas are read-only
+    /// for us (the extension writes there), everything the read verdict
+    /// denies stays denied.
+    pub fn write_verdict(&self, app_id: &str, ax_role: &str) -> Verdict {
+        if self.verdict(app_id, ax_role) == Verdict::Deny {
+            return Verdict::Deny;
+        }
+        if self.readonly_roles.iter().any(|r| r == ax_role) {
+            return Verdict::ReadOnly;
         }
         Verdict::Allow
     }

@@ -50,6 +50,10 @@ pub struct PanelSuggestion {
     pub message: String,
     pub char_start: usize,
     pub char_end: usize,
+    /// The field text the suggestion covered. The apply step verifies this
+    /// before writing anything back; empty in legacy JSON.
+    #[serde(default)]
+    pub span_text: String,
     /// Each fix replaces [char_start, char_end) with `value`.
     pub fixes: Vec<PanelFix>,
 }
@@ -57,6 +61,52 @@ pub struct PanelSuggestion {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PanelFix {
     pub value: String,
+}
+
+/// A write-back request: apply one accepted fix to the field it was
+/// checked against. The field is addressed by PROCESS NAME, not by focus,
+/// so the panel taking focus does not disturb the target.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ApplyRequest {
+    /// Process name as the watcher reported it, e.g. "Notes".
+    pub app_name: String,
+    /// AX role of the field, re-checked against the blocklist before writing.
+    pub ax_role: String,
+    /// Span the suggestion covered, in the text as checked.
+    pub char_start: usize,
+    pub char_end: usize,
+    /// What the span read when checked; verified before writing.
+    pub span_text: String,
+    /// What to put in its place.
+    pub replacement: String,
+    /// Bring the target app back to front after a successful apply.
+    #[serde(default = "default_true")]
+    pub refocus: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// How a write-back ended.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "outcome", content = "detail", rename_all = "snake_case")]
+pub enum ApplyOutcome {
+    /// Written and confirmed by re-read.
+    Applied,
+    /// Field changed since the check; the panel should re-check.
+    Stale,
+    /// The span text no longer exists in the field.
+    SpanGone,
+    /// The field or app refuses writes (read-only surface, AX denied,
+    /// app gone). Detail explains which.
+    NotWritable,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ApplyResult {
+    pub request: ApplyRequest,
+    pub outcome: ApplyOutcome,
 }
 
 /// Events the watcher emits; the panel consumes these.
@@ -93,6 +143,7 @@ mod tests {
             message: "Subject-verb agreement".into(),
             char_start: 4,
             char_end: 7,
+            span_text: "is".into(),
             fixes: vec![PanelFix { value: "were".into() }],
         };
         let json = serde_json::to_string(&s).unwrap();
