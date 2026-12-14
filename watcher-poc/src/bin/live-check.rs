@@ -121,6 +121,7 @@ pub fn map_suggestions(sugs: Vec<CheckSuggestion>) -> Vec<PanelSuggestion> {
                 message: s.message,
                 char_start: s.char_start,
                 char_end: s.char_end,
+                span_text: s.text,
                 fixes,
             }
         })
@@ -256,6 +257,7 @@ mod tests {
                 message: "Subject-verb agreement".into(),
                 char_start: 4,
                 char_end: 7,
+                span_text: "is".into(),
                 fixes: vec![PanelFix { value: "were".into() }],
             }],
         };

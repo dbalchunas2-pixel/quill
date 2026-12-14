@@ -4,7 +4,7 @@
 //! (System Events does the AX work with its own standing trust).
 
 use quill_everywhere_common::blocklist::Verdict;
-use quill_everywhere_common::{Blocklist, FieldSnapshot, WatcherEvent};
+use quill_everywhere_common::{Blocklist, WatcherEvent};
 use std::time::Duration;
 
 #[cfg(target_os = "macos")]

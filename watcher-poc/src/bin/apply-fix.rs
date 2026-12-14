@@ -27,7 +27,9 @@ mod imp {
     try
       set fp to first application process whose name is (item 1 of argv)
       set fe to value of attribute "AXFocusedUIElement" of fp
-      return (value of fe) as string
+      set v to value of fe
+      if (class of v is not text) and (class of v is not unicode text) then return "QUILL_ERR:non-text value"
+      return v as string
     on error errMsg
       return "QUILL_ERR:" & errMsg
     end try
@@ -41,8 +43,8 @@ end run"#;
             .ok()?;
         let s = String::from_utf8_lossy(&out.stdout).to_string();
         let s = s.strip_suffix('\n').unwrap_or(&s).to_string();
-        if s.starts_with("QUILL_ERR:") {
-            eprintln!("apply-fix: read error: {}", &s[10..]);
+        if let Some(err) = s.strip_prefix("QUILL_ERR:") {
+            eprintln!("apply-fix: read error: {err}");
             return None;
         }
         Some(s)
@@ -57,7 +59,9 @@ end run"#;
       set fp to first application process whose name is (item 1 of argv)
       set fe to value of attribute "AXFocusedUIElement" of fp
       set value of fe to (item 2 of argv)
-      return (value of fe) as string
+      set v to value of fe
+      if (class of v is not text) and (class of v is not unicode text) then return "QUILL_ERR:non-text value"
+      return v as string
     on error errMsg
       return "QUILL_ERR:" & errMsg
     end try
@@ -72,8 +76,8 @@ end run"#;
             .ok()?;
         let s = String::from_utf8_lossy(&out.stdout).to_string();
         let s = s.strip_suffix('\n').unwrap_or(&s).to_string();
-        if s.starts_with("QUILL_ERR:") {
-            eprintln!("apply-fix: write error: {}", &s[10..]);
+        if let Some(err) = s.strip_prefix("QUILL_ERR:") {
+            eprintln!("apply-fix: write error: {err}");
             return None;
         }
         Some(s)
@@ -102,10 +106,9 @@ end run"#;
         {
             Verdict::Deny | Verdict::ReadOnly => ApplyOutcome::NotWritable,
             Verdict::Allow => {
-                let Some(current) = bridge_read(&req.app_name) else {
-                    ApplyOutcome::NotWritable
-                };
-                match plan_replacement(&current, req) {
+                match bridge_read(&req.app_name) {
+                    None => ApplyOutcome::NotWritable,
+                    Some(current) => match plan_replacement(&current, req) {
                     Ok(new_value) => match bridge_write(&req.app_name, &new_value) {
                         Some(after) if verify_applied(&after, req) => {
                             if req.refocus {
@@ -118,7 +121,8 @@ end run"#;
                     },
                     Err(PlanError::Stale) => ApplyOutcome::Stale,
                     Err(PlanError::SpanGone) => ApplyOutcome::SpanGone,
-                    Err(PlanError::TooLarge) => ApplyOutcome::NotWritable,
+                        Err(PlanError::TooLarge) => ApplyOutcome::NotWritable,
+                    },
                 }
             }
         };
