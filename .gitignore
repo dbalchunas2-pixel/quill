@@ -1,3 +1,14 @@
 target/
 /target
 /target*
+
+# S0 sync sprint: local runtime + agent scratch (verified no source inside)
+capture/
+feed.json
+usage.json
+craft.json
+build-activity.log
+inbox/
+pinned/
+investigation.cany/
+widget-panel/build/
