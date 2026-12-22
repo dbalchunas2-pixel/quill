@@ -90,6 +90,24 @@ final class QuillAppDelegate: NSObject, NSApplicationDelegate {
             }
             panel.render(stateMachine: stateMachine)
 
+        case .changed(let snapshot):
+            let verdict: BlocklistVerdict = disabledApps.contains(snapshot.app_id)
+                ? .deny
+                : snapshot.role.defaultVerdict
+            if verdict == .deny {
+                currentAppId = snapshot.app_id
+                stateMachine.focusChanged(verdict: .deny, snapshotId: nil)
+                panel.render(stateMachine: stateMachine)
+                return
+            }
+            // Adopt focus state if an edit arrives before a Focus event,
+            // without repositioning mid-typing (docking is Focus-only).
+            if currentAppId != snapshot.app_id {
+                currentAppId = snapshot.app_id
+                stateMachine.focusChanged(verdict: verdict, snapshotId: nil)
+                panel.render(stateMachine: stateMachine)
+            }
+
         case .blurred:
             currentAppId = nil
             stateMachine.focusLost()
@@ -145,9 +163,15 @@ final class QuillAppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func handleWorkspaceAppActivated(_ notification: Notification) {
         guard let activated = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
-              let activatedBundleId = activated.bundleIdentifier,
-              let trackedAppId = currentAppId,
-              activatedBundleId != trackedAppId else {
+              let trackedAppId = currentAppId else {
+            return
+        }
+        // Match bundle ID (FocusChanged), process name (osascript bridge), or
+        // pid-N (AXObserver) so activating the tracked app never hides the widget.
+        let sameApp = (activated.bundleIdentifier == trackedAppId)
+            || (activated.localizedName == trackedAppId)
+            || ("pid-\(activated.processIdentifier)" == trackedAppId)
+        guard !sameApp else {
             return
         }
         currentAppId = nil

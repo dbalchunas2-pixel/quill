@@ -199,8 +199,11 @@ struct StatusPongPayload: Codable, Equatable {
 }
 
 /// Serde-compatible IPC messages exchanged over `widget.sock`.
+/// Accepts the exact `WatcherEvent` JSON-line contract emitted by `watcher-v2`
+/// (`Focused`, `Changed`, `Blurred`) alongside panel-specific messages.
 enum SocketMessage: Equatable, Codable {
     case focusChanged(FocusChangedPayload)
+    case changed(FieldSnapshot)
     case blurred
     case count(Int)
     case suggestions(SuggestionsPayload)
@@ -215,6 +218,7 @@ enum SocketMessage: Equatable, Codable {
     private enum CodingKeys: String, CodingKey {
         case FocusChanged
         case Focused
+        case Changed
         case Blurred
         case Count
         case Suggestions
@@ -245,6 +249,8 @@ enum SocketMessage: Equatable, Codable {
             self = .focusChanged(payload)
         } else if let snap = try c.decodeIfPresent(FieldSnapshot.self, forKey: .Focused) {
             self = .focusChanged(FocusChangedPayload(snapshot: snap))
+        } else if let snap = try c.decodeIfPresent(FieldSnapshot.self, forKey: .Changed) {
+            self = .changed(snap)
         } else if let n = try c.decodeIfPresent(Int.self, forKey: .Count) {
             self = .count(n)
         } else if let payload = try c.decodeIfPresent(SuggestionsPayload.self, forKey: .Suggestions) {
@@ -269,6 +275,9 @@ enum SocketMessage: Equatable, Codable {
         case .focusChanged(let payload):
             var c = encoder.container(keyedBy: CodingKeys.self)
             try c.encode(payload, forKey: .FocusChanged)
+        case .changed(let snap):
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encode(snap, forKey: .Changed)
         case .blurred:
             var c = encoder.singleValueContainer()
             try c.encode("Blurred")
@@ -485,11 +494,94 @@ final class SocketServer {
 
     // MARK: - Frame Codec
 
+    enum FrameError: Error, Equatable {
+        case emptyFrame
+        case frameTooLarge(Int)
+    }
+
     static func encodeFrame(payload: Data) -> Data {
         var len = UInt32(payload.count).bigEndian
         var frame = Data(bytes: &len, count: 4)
         frame.append(payload)
         return frame
+    }
+
+    /// Alignment-safe 4-byte big-endian `UInt32` header decode.
+    static func decodeLengthPrefix(from data: Data) -> UInt32 {
+        let i0 = data.startIndex
+        let b0 = UInt32(data[i0])
+        let b1 = UInt32(data[data.index(i0, offsetBy: 1)])
+        let b2 = UInt32(data[data.index(i0, offsetBy: 2)])
+        let b3 = UInt32(data[data.index(i0, offsetBy: 3)])
+        return (b0 << 24) | (b1 << 16) | (b2 << 8) | b3
+    }
+
+    /// Extracts the next message payload from `buffer`.
+    ///
+    /// Supports both wire formats used by `watcher-v2`:
+    /// - 4-byte big-endian length-prefixed JSON (`widget.sock` binary framing)
+    /// - newline-delimited JSON lines (`WatcherEvent` stdout format)
+    ///
+    /// Distinguishing them is unambiguous because valid binary headers are
+    /// `<= 0x0010_0000` (1 MiB), whereas JSON lines start with `{`, `"`, or whitespace.
+    static func extractFrame(from buffer: inout Data) throws -> Data? {
+        while let first = buffer.first {
+            let isJsonLineLead = first == 0x7B // '{'
+                || first == 0x22 // '"'
+                || first == 0x20 // ' '
+                || first == 0x09 // '\t'
+                || first == 0x0D // '\r'
+                || first == 0x0A // '\n'
+
+            if isJsonLineLead {
+                guard let newlineIdx = buffer.firstIndex(of: 0x0A) else {
+                    if buffer.count > Self.maxFrameBytes {
+                        throw FrameError.frameTooLarge(buffer.count)
+                    }
+                    return nil
+                }
+                var endIdx = newlineIdx
+                if endIdx > buffer.startIndex && buffer[buffer.index(before: endIdx)] == 0x0D {
+                    endIdx = buffer.index(before: endIdx)
+                }
+                let line = Data(buffer[buffer.startIndex..<endIdx])
+                buffer.removeSubrange(buffer.startIndex...newlineIdx)
+
+                if line.count > Self.maxFrameBytes {
+                    throw FrameError.frameTooLarge(line.count)
+                }
+                if line.allSatisfy({ $0 == 0x20 || $0 == 0x09 || $0 == 0x0D }) {
+                    continue
+                }
+                return line
+            }
+
+            guard buffer.count >= 4 else {
+                return nil
+            }
+            let frameLength = Int(Self.decodeLengthPrefix(from: buffer))
+            guard frameLength > 0 else {
+                throw FrameError.emptyFrame
+            }
+            guard frameLength <= Self.maxFrameBytes else {
+                throw FrameError.frameTooLarge(frameLength)
+            }
+            let totalNeeded = 4 + frameLength
+            guard buffer.count >= totalNeeded else {
+                return nil
+            }
+            let start = buffer.startIndex
+            let payloadStart = buffer.index(start, offsetBy: 4)
+            let payloadEnd = buffer.index(start, offsetBy: totalNeeded)
+            let payload = Data(buffer[payloadStart..<payloadEnd])
+            buffer.removeSubrange(start..<payloadEnd)
+            return payload
+        }
+        return nil
+    }
+
+    static func decodeMessage(from payload: Data, using decoder: JSONDecoder = JSONDecoder()) throws -> SocketMessage {
+        try decoder.decode(SocketMessage.self, from: payload)
     }
 
     // MARK: - Connection & Read Loop
@@ -558,27 +650,21 @@ final class SocketServer {
     }
 
     private func drainFrames(from conn: ClientConnection, fd: Int32) {
-        while conn.receiveBuffer.count >= 4 {
-            let lengthPrefix = conn.receiveBuffer.prefix(4).withUnsafeBytes { raw -> UInt32 in
-                raw.load(as: UInt32.self).bigEndian
-            }
-            let frameLength = Int(lengthPrefix)
-            guard frameLength > 0, frameLength <= Self.maxFrameBytes else {
+        while true {
+            let payload: Data?
+            do {
+                payload = try Self.extractFrame(from: &conn.receiveBuffer)
+            } catch {
                 // Corrupt or oversized frame — drop connection safely.
                 disconnectClient(fd: fd)
                 return
             }
-
-            let totalNeeded = 4 + frameLength
-            guard conn.receiveBuffer.count >= totalNeeded else {
+            guard let payload else {
                 return
             }
 
-            let payload = conn.receiveBuffer.subdata(in: 4..<totalNeeded)
-            conn.receiveBuffer.removeSubrange(0..<totalNeeded)
-
             do {
-                let message = try decoder.decode(SocketMessage.self, from: payload)
+                let message = try Self.decodeMessage(from: payload, using: decoder)
                 DispatchQueue.main.async { [weak self] in
                     self?.onMessage?(message)
                 }
