@@ -14,13 +14,17 @@
 //!   permanently (E1 battle record). Never retry native after Err here.
 
 use crate::events::EditSignal;
-use core_foundation_sys::base::{CFIndex, CFRelease, CFTypeRef};
+use core_foundation_sys::base::{CFRelease, CFTypeRef};
 use core_foundation_sys::runloop::{
     CFRunLoopAddSource, CFRunLoopGetCurrent, CFRunLoopRun, CFRunLoopSourceRef,
     kCFRunLoopCommonModes,
 };
 use core_foundation_sys::string::{
     CFStringCreateWithCString, CFStringGetCStringPtr, CFStringRef, kCFStringEncodingUTF8,
+};
+use core_foundation_sys::dictionary::{
+    CFDictionaryCreateMutable, CFDictionarySetValue, kCFTypeDictionaryKeyCallBacks,
+    kCFTypeDictionaryValueCallBacks,
 };
 use quill_everywhere_common::protocol::{FieldRole, FieldSnapshot};
 use std::ffi::c_void;
@@ -30,16 +34,7 @@ use std::sync::Arc;
 
 // ---- local FFI (stable C ABI in ApplicationServices/HIServices) ----
 unsafe extern "C" {
-    fn AXIsProcessTrustedWithOptions(options: CFTypeRef) -> bool;
-    fn CFDictionaryCreateMutable(
-        allocator: CFTypeRef,
-        capacity: CFIndex,
-        keyCallbacks: CFTypeRef,
-        valueCallbacks: CFTypeRef,
-    ) -> CFTypeRef;
-    fn CFDictionarySetValue(dict: CFTypeRef, key: CFTypeRef, value: CFTypeRef);
-    static kCFTypeDictionaryKeyCallBacks: [u8; 0];
-    static kCFTypeDictionaryValueCallBacks: [u8; 0];
+    fn AXIsProcessTrustedWithOptions(options: CFTypeRef) -> u8;
     static kCFBooleanTrue: CFTypeRef;
     fn AXObserverCreate(pid: i32, callback: AXObserverCallback, out: *mut *mut c_void) -> i32;
     fn AXObserverAddNotification(
@@ -304,11 +299,11 @@ impl AxObserverBackend {
             let dict = CFDictionaryCreateMutable(
                 std::ptr::null(),
                 1,
-                &kCFTypeDictionaryKeyCallBacks as *const _ as CFTypeRef,
-                &kCFTypeDictionaryValueCallBacks as *const _ as CFTypeRef,
+                &kCFTypeDictionaryKeyCallBacks,
+                &kCFTypeDictionaryValueCallBacks,
             );
             CFDictionarySetValue(dict, trusted_key as *const c_void, kCFBooleanTrue);
-            let trusted = AXIsProcessTrustedWithOptions(dict);
+            let trusted = AXIsProcessTrustedWithOptions(dict as CFTypeRef) != 0;
             eprintln!("quill: AXIsProcessTrusted={} (prompt shown if false)", trusted);
             if !trusted {
                 return Err(-25244); // fall back to bridge; user must approve prompt

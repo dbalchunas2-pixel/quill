@@ -139,13 +139,19 @@ fn main() {
         }
     });
     let mut checker = LiveChecker::new();
+    let mut seq_counter: u64 = 0;
     let stdout = std::io::stdout();
     let mut out = stdout.lock();
     loop {
         match rx.recv_timeout(Duration::from_millis(50)) {
             Ok(line) => {
+                // Accept both the watcher-poc [seq, WatcherEvent] tuple format
+                // and the bare WatcherEvent JSON that watcher-v2 emits.
                 if let Ok((seq, ev)) = serde_json::from_str::<(u64, WatcherEvent)>(&line) {
                     checker.on_event(seq, &ev, Instant::now());
+                } else if let Ok(ev) = serde_json::from_str::<WatcherEvent>(&line) {
+                    checker.on_event(seq_counter, &ev, Instant::now());
+                    seq_counter += 1;
                 }
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => {
