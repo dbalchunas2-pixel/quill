@@ -38,7 +38,6 @@ unsafe extern "C" {
         valueCallbacks: CFTypeRef,
     ) -> CFTypeRef;
     fn CFDictionarySetValue(dict: CFTypeRef, key: CFTypeRef, value: CFTypeRef);
-    fn CFBooleanGetValue(boolean: CFTypeRef) -> bool;
     static kCFTypeDictionaryKeyCallBacks: [u8; 0];
     static kCFTypeDictionaryValueCallBacks: [u8; 0];
     static kCFBooleanTrue: CFTypeRef;
@@ -158,40 +157,6 @@ unsafe extern "C" fn observer_callback(
         }
     }
 }
-
-/// Raw AX handles are not Send by default; they are confined to the
-/// dedicated run-loop thread, which makes this wrapper sound (thread is
-/// created here, joins nothing, runs forever).
-struct SendPtr(*mut c_void);
-unsafe impl Send for SendPtr {}
-
-
-/// Run-loop thread body. Takes the AX handles as Send wrappers by value;
-/// the closure that spawns this fn never touches the inner pointers, so
-/// the Send bound is satisfied by the wrappers alone.
-fn run_observer_thread(obs: SendPtr, app: SendPtr, ctxp: SendPtr) {
-    let SendPtr(observer) = obs;
-    let SendPtr(app_el) = app;
-    let SendPtr(ctx) = ctxp;
-    unsafe {
-        // Register value notifications on the CURRENT focused element,
-        // then pump the run loop forever.
-        // MAC-COMPILE: re-registration on intra-app focus change happens
-        // via the FocusedUIElementChanged callback above.
-        let attr_fe = cfstr("AXFocusedUIElement");
-        let mut focused: CFTypeRef = std::ptr::null();
-        if AXUIElementCopyAttributeValue(app_el, attr_fe, &mut focused) == 0
-            && !focused.is_null()
-        {
-            let n_val = cfstr(N_VALUE_CHANGED);
-            let n_sel = cfstr(N_SELTEXT_CHANGED);
-            AXObserverAddNotification(observer, focused as *mut c_void, n_val, ctx);
-            AXObserverAddNotification(observer, focused as *mut c_void, n_sel, ctx);
-        }
-        CFRunLoopRun();
-    }
-}
-
 
 /// Thread body: creates the observer for `pid`, registers notifications on
 /// the app element + current focused element, adds the source to THIS
@@ -342,7 +307,7 @@ impl AxObserverBackend {
                 &kCFTypeDictionaryKeyCallBacks as *const _ as CFTypeRef,
                 &kCFTypeDictionaryValueCallBacks as *const _ as CFTypeRef,
             );
-            CFDictionarySetValue(dict, trusted_key as *const c_void, kCFBooleanTrue as *const c_void);
+            CFDictionarySetValue(dict, trusted_key as *const c_void, kCFBooleanTrue);
             let trusted = AXIsProcessTrustedWithOptions(dict);
             eprintln!("quill: AXIsProcessTrusted={} (prompt shown if false)", trusted);
             if !trusted {
@@ -379,7 +344,7 @@ impl AxObserverBackend {
             let running_clone = running.clone();
             std::thread::Builder::new()
                 .name("quill-ax-observer".into())
-                .spawn(move || unsafe {
+                .spawn(move || {
                     let res = setup_observer_and_run(run_tx, pid, running_clone);
                     let _ = res_tx.send(res);
                 })
